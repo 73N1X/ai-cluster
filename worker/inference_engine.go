@@ -9,8 +9,13 @@ import (
 	"log"
 	"net"
 	"os"
+	"sync"
 	"time"
 )
+
+// Serialize process startup to avoid internal
+// collisions between dynamically allocated ports.
+var inferenceStartupGate sync.Mutex
 
 const inferenceStartupTimeout = 180 * time.Second
 const inferenceExecutionTimeout = 5 * time.Minute
@@ -128,6 +133,23 @@ func executeInference(
 	modelID string,
 	catalogSequence uint64,
 	request *protocol.InferenceRequest,
+) (protocol.InferenceResult, error) {
+
+	return residentInference.Execute(
+		ctx,
+		dataDir,
+		modelID,
+		catalogSequence,
+		request,
+	)
+}
+
+func (m *inferenceEngineManager) Execute(
+	ctx context.Context,
+	dataDir string,
+	modelID string,
+	catalogSequence uint64,
+	request *protocol.InferenceRequest,
 ) (
 	result protocol.InferenceResult,
 	executionError error,
@@ -144,8 +166,6 @@ func executeInference(
 		ctx, inferenceTotalTimeout,
 	)
 	defer cancel()
-
-	m := &residentInference
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -234,7 +254,7 @@ func executeInference(
 			engineCtx = m.root
 		}
 
-		engine, err := startInferenceEngine(
+		engine, err := m.startInferenceEngine(
 			ctx,
 			engineCtx,
 			resources,
@@ -270,7 +290,7 @@ func executeInference(
 
 	engine := m.engine
 
-	publishInferenceEngineState(
+	m.publishState(
 		engine,
 		protocol.InferenceEngineBusy,
 	)
@@ -295,7 +315,7 @@ func executeInference(
 
 		engine.lastUsed = time.Now()
 
-		publishInferenceEngineState(
+		m.publishState(
 			engine,
 			protocol.InferenceEngineIdle,
 		)
@@ -421,10 +441,35 @@ func startInferenceEngine(
 	dataDir string,
 	catalogSequence uint64,
 	request *protocol.InferenceRequest,
+) (*persistentInferenceEngine, error) {
+
+	return residentInference.startInferenceEngine(
+		ctx,
+		engineCtx,
+		resources,
+		gpu,
+		dataDir,
+		catalogSequence,
+		request,
+	)
+}
+
+func (m *inferenceEngineManager) startInferenceEngine(
+	ctx context.Context,
+	engineCtx context.Context,
+	resources *inferenceResources,
+	gpu *inferenceGPUSelection,
+	dataDir string,
+	catalogSequence uint64,
+	request *protocol.InferenceRequest,
 ) (
 	startedEngine *persistentInferenceEngine,
 	startError error,
 ) {
+	if err := m.verifyGPUResource(gpu); err != nil {
+		return nil, err
+	}
+
 	modelID := resources.Model.ID
 
 	engineCtx, cancel := context.WithCancel(engineCtx)
@@ -447,7 +492,7 @@ func startInferenceEngine(
 	defer func() {
 		if startError != nil {
 
-			publishInferenceEngineState(
+			m.publishState(
 				engine,
 				protocol.InferenceEngineFailed,
 			)
@@ -459,7 +504,7 @@ func startInferenceEngine(
 		}
 	}()
 
-	publishInferenceEngineState(
+	m.publishState(
 		engine,
 		protocol.InferenceEngineLoading,
 	)
@@ -470,6 +515,13 @@ func startInferenceEngine(
 		return nil, fmt.Errorf(
 			"Vulkan GPU PCI identity unavailable",
 		)
+	}
+
+	inferenceStartupGate.Lock()
+	defer inferenceStartupGate.Unlock()
+
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 
 	port, err := allocateInferencePort()

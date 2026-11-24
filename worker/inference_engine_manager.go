@@ -129,6 +129,8 @@ func (e *persistentInferenceEngine) close() error {
 }
 
 type inferenceEngineManager struct {
+	resourceID string
+
 	root context.Context
 
 	mu sync.Mutex
@@ -154,18 +156,18 @@ func (m *inferenceEngineManager) closeLocked() error {
 	m.invalidateTimerLocked()
 
 	if m.engine == nil {
-		publishInferenceEngineState(nil, "")
+		m.publishState(nil, "")
 		return nil
 	}
 
-	publishInferenceEngineState(
+	m.publishState(
 		m.engine,
 		protocol.InferenceEngineClosing,
 	)
 
 	if err := m.engine.close(); err != nil {
 
-		publishInferenceEngineState(
+		m.publishState(
 			m.engine,
 			protocol.InferenceEngineFailed,
 		)
@@ -181,7 +183,7 @@ func (m *inferenceEngineManager) closeLocked() error {
 	)
 
 	m.engine = nil
-	publishInferenceEngineState(nil, "")
+	m.publishState(nil, "")
 
 	return nil
 }

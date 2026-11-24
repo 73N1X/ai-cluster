@@ -22,6 +22,8 @@ const (
 )
 
 type Job struct {
+	GPUResourceID string `json:"gpu_resource_id,omitempty"`
+
 	Inference       *InferenceRequest `json:"inference,omitempty"`
 	ModelID         string            `json:"model_id,omitempty"`
 	RuntimeID       string            `json:"runtime_id,omitempty"`

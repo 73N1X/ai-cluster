@@ -45,7 +45,7 @@ func dispatchJob(
         AND n.revoked = 0
         AND j.status IN ('queued', 'dispatched')
         AND j.expires_at > ?
-        ORDER BY j.created_at ASC
+        ORDER BY j.created_at ASC, j.id ASC
         LIMIT 1
     `, node.ID, credentialHash, now))
 
@@ -55,6 +55,20 @@ func dispatchJob(
 
 	if err != nil {
 		return nil, err
+	}
+
+	if err := loadJobGPUReservation(
+		ctx, tx, job,
+	); err != nil {
+		return nil, err
+	}
+
+	if job.GPUResourceID != "" &&
+		job.Type != protocol.JobInference {
+
+		return nil, errors.New(
+			"unexpected GPU resource reservation",
+		)
 	}
 
 	switch job.Type {
@@ -110,6 +124,22 @@ func dispatchJob(
 			ctx, tx, job,
 		); err != nil {
 			return nil, err
+		}
+
+		if job.GPUResourceID != "" {
+
+			if !workerSupportsGPUReservations(&node) {
+				return nil, nil
+			}
+
+			current := inferenceGPUReservation(
+				&node,
+				job.Inference,
+			)
+
+			if current != job.GPUResourceID {
+				return nil, nil
+			}
 		}
 
 		if !inferenceJobCompatible(&node, job) ||

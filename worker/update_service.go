@@ -162,7 +162,7 @@ func processUpdate(
 		}
 	}()
 
-	if err := residentInference.Close(); err != nil {
+	if err := drainInferenceManagers(); err != nil {
 		return false, err
 	}
 

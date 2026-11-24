@@ -56,22 +56,6 @@ func selectAutomaticInference(
         WHERE n.revoked = 0
         AND n.last_seen >= ?
 
-        AND NOT EXISTS (
-            SELECT 1
-            FROM jobs j
-
-            WHERE j.status IN (
-                'queued',
-                'dispatched',
-                'running'
-            )
-
-            AND (
-                j.worker_id = n.id
-                OR j.target_node_id = n.id
-            )
-        )
-
         ORDER BY n.id
     `, now.Add(-NodeTimeout).Unix())
 
@@ -129,6 +113,29 @@ func selectAutomaticInference(
 		)
 
 		for _, candidate := range discovered {
+
+			assignedRequest := inferenceCandidateRequest(
+				candidate, request,
+			)
+
+			resourceID := inferenceGPUReservation(
+				node, assignedRequest,
+			)
+
+			available, err := gpuReservationAvailable(
+				ctx,
+				tx,
+				node.ID,
+				resourceID,
+			)
+
+			if err != nil {
+				return empty, err
+			}
+
+			if !available {
+				continue
+			}
 
 			if err := scoreInferenceCandidate(
 				ctx,

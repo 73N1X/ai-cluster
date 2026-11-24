@@ -101,6 +101,27 @@ func selectRequestedInferenceGPU(
 		contextTokens,
 	)
 
+	if requestedUUID != "" {
+
+		matches := 0
+
+		for _, device := range compute.CUDADevices {
+
+			if strings.EqualFold(
+				device.UUID, requestedUUID,
+			) {
+				matches++
+			}
+		}
+
+		if matches != 1 {
+
+			return nil, fmt.Errorf(
+				"CUDA device identity missing or ambiguous",
+			)
+		}
+	}
+
 	var selected *inferenceGPUSelection
 
 	for _, device := range compute.CUDADevices {
@@ -153,7 +174,14 @@ func selectRequestedInferenceGPU(
 			}
 
 			candidate := &inferenceGPUSelection{
-				Backend:   "CUDA",
+				Backend: "CUDA",
+
+				PCIBusID: device.PCIBusID,
+
+				LUID:      device.LUID,
+				LUIDValid: device.LUIDValid,
+				NodeMask:  device.NodeMask,
+
 				DriverAPI: compute.CUDADriverAPI,
 
 				Index: device.Index,

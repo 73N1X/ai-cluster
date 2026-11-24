@@ -176,6 +176,7 @@ func listJobs(
         SELECT id, type, status, worker_id,
                target_node_id, created_at, expires_at,
                runtime_id, catalog_sequence, model_id,
+               gpu_resource_id,
  COALESCE(result, '')
         FROM jobs
         ORDER BY created_at DESC
@@ -212,6 +213,7 @@ func listJobs(
 			&record.RuntimeID,
 			&record.CatalogSequence,
 			&record.ModelID,
+			&record.GPUResourceID,
 
 			&payload,
 		)

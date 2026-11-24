@@ -3,6 +3,8 @@ package protocol
 import "time"
 
 type WorkerCapabilities struct {
+	MultiGPUExecution bool `json:"multi_gpu_execution,omitempty"`
+
 	MultiBackendPerformance bool `json:"multi_backend_performance,omitempty"`
 	MultiBackendInference   bool `json:"multi_backend_inference,omitempty"`
 

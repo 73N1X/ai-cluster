@@ -17,6 +17,10 @@ func (m *inferenceEngineManager) canReuseLocked(
 
 	e := m.engine
 
+	if e != nil && m.verifyGPUResource(&e.gpu) != nil {
+		return false
+	}
+
 	if e == nil ||
 		!e.alive() ||
 		request.BenchmarkProfile != "" ||
@@ -147,19 +151,39 @@ func (m *inferenceEngineManager) canReuseLocked(
 			return false
 		}
 
-		found := false
+		matches := 0
 
 		for _, device := range compute.CUDADevices {
-			if strings.EqualFold(
-				device.UUID, e.gpu.UUID,
-			) && device.MemoryBytes == e.gpu.TotalBytes {
 
-				found = true
-				break
+			if !strings.EqualFold(
+				device.UUID, e.gpu.UUID,
+			) {
+				continue
 			}
+
+			if device.MemoryBytes != e.gpu.TotalBytes {
+				return false
+			}
+
+			if m.resourceID != "" {
+
+				current := inferenceGPUSelection{
+					UUID:      device.UUID,
+					PCIBusID:  device.PCIBusID,
+					LUID:      device.LUID,
+					LUIDValid: device.LUIDValid,
+					NodeMask:  device.NodeMask,
+				}
+
+				if m.verifyGPUResource(&current) != nil {
+					return false
+				}
+			}
+
+			matches++
 		}
 
-		if !found {
+		if matches != 1 {
 			return false
 		}
 

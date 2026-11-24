@@ -138,14 +138,14 @@ func main() {
 		log.Print("Existing credential retained; invitation not requested")
 	}
 
-	residentInference.root = ctx
+	initializeInferenceManagers(ctx)
 
 	go runInferencePressureMonitor(ctx)
 
 	defer func() {
 		stop()
 
-		if err := residentInference.Close(); err != nil {
+		if err := shutdownInferenceManagers(); err != nil {
 			log.Printf("Inference shutdown cleanup: %v", err)
 		}
 	}()

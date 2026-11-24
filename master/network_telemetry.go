@@ -36,6 +36,17 @@ func validateNetworkTelemetry(node *protocol.Node) error {
 
 	capabilities := node.Capabilities
 
+	if capabilities.MultiGPUExecution &&
+		(!capabilities.InferenceExecution ||
+			!capabilities.GPUSelection ||
+			node.OS != "windows" ||
+			node.Arch != "amd64") {
+
+		return fmt.Errorf(
+			"invalid multi-GPU execution capability",
+		)
+	}
+
 	if capabilities.ProtocolVersion != 1 {
 		return fmt.Errorf("unsupported telemetry protocol")
 	}

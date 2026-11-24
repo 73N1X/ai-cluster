@@ -2,4 +2,6 @@ package main
 
 import "sync"
 
-var maintenanceGate sync.Mutex
+// Inference jobs may acquire shared access.
+// Provisioning, recovery and updates require exclusive access.
+var maintenanceGate sync.RWMutex

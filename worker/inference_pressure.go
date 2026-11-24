@@ -141,6 +141,18 @@ func runInferencePressureMonitor(ctx context.Context) {
 
 		case <-ticker.C:
 			residentInference.checkMemoryPressure(ctx)
+
+			if residentGPUManagers != nil {
+
+				for _, manager := range residentGPUManagers.Snapshot() {
+
+					if ctx.Err() != nil {
+						return
+					}
+
+					manager.checkMemoryPressure(ctx)
+				}
+			}
 		}
 	}
 }

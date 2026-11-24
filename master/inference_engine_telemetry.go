@@ -33,7 +33,46 @@ func normalizeInferenceEngineTelemetry(
 	now := time.Now().UTC()
 	seen := make(map[string]bool)
 
+	physicalCounts := make(map[string]int)
+
+	physicalResource := func(
+		engine protocol.InferenceEngineTelemetry,
+	) string {
+
+		request := &protocol.InferenceRequest{
+			Backend:   engine.Backend,
+			RuntimeID: engine.RuntimeID,
+			GPUUUID:   engine.GPUUUID,
+		}
+
+		resourceID, valid :=
+			resolveGPUReservationIdentity(
+				node, request,
+			)
+
+		if !valid {
+			return ""
+		}
+
+		return resourceID
+	}
+
 	for _, engine := range engines {
+
+		if resourceID := physicalResource(engine); resourceID != "" {
+			physicalCounts[resourceID]++
+		}
+	}
+
+	for _, engine := range engines {
+
+		resourceID := physicalResource(engine)
+
+		if resourceID != "" &&
+			physicalCounts[resourceID] > 1 {
+
+			continue
+		}
 
 		uuid := strings.ToLower(engine.GPUUUID)
 

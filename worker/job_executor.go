@@ -8,12 +8,15 @@ import (
 	"os"
 	"reflect"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 )
 
 var remoteJobs = make(chan protocol.Job, 1)
 var remoteExecutorReady atomic.Bool
+
+var activeRemoteReservations remoteJobReservations
 
 func validRemoteJob(
 	job protocol.Job,
@@ -29,6 +32,20 @@ func validRemoteJob(
 	if job.Type != protocol.JobInference &&
 		job.Inference != nil {
 		return false
+	}
+
+	if job.GPUResourceID != "" {
+
+		if !protocol.ValidGPUResourceID(job.GPUResourceID) ||
+			job.Type != protocol.JobInference ||
+			job.Inference == nil ||
+			job.Inference.BenchmarkProfile != "" ||
+			!protocol.ValidInferenceGPUUUID(
+				job.Inference.GPUUUID,
+			) {
+
+			return false
+		}
 	}
 
 	switch job.Type {
@@ -204,25 +221,31 @@ func (n *NetworkManager) executeRemoteJob(
 	)
 	defer cancel()
 
-	if job.Type == protocol.JobRuntimeProvision ||
-		job.Type == protocol.JobModelProvision ||
-		job.Type == protocol.JobInference {
+	if job.GPUResourceID != "" {
+
+		maintenanceGate.RLock()
+		defer maintenanceGate.RUnlock()
+
+	} else {
+
 		maintenanceGate.Lock()
 		defer maintenanceGate.Unlock()
+	}
 
-		if ctx.Err() != nil {
-			return
-		}
+	if ctx.Err() != nil {
+		return
 	}
 
 	if job.Type == protocol.JobRuntimeProvision ||
 		job.Type == protocol.JobModelProvision {
 
-		if err := residentInference.Close(); err != nil {
+		if err := drainInferenceManagers(); err != nil {
+
 			log.Printf(
 				"Provisioning blocked by inference cleanup: %v",
 				err,
 			)
+
 			return
 		}
 	}
@@ -237,7 +260,8 @@ func (n *NetworkManager) executeRemoteJob(
 	}
 
 	if recovered {
-		if journal.Job.WorkerID != job.WorkerID ||
+		if journal.Job.GPUResourceID != job.GPUResourceID ||
+			journal.Job.WorkerID != job.WorkerID ||
 			journal.Job.TargetNodeID != job.TargetNodeID ||
 			journal.Job.Type != job.Type ||
 			journal.Job.RuntimeID != job.RuntimeID ||
@@ -385,13 +409,22 @@ func (n *NetworkManager) executeRemoteJob(
 					executionDeadline,
 				)
 
-			inferenceResult, err := executeInference(
-				executionCtx,
-				configDir,
-				job.ModelID,
-				job.CatalogSequence,
-				job.Inference,
+			var inferenceResult protocol.InferenceResult
+
+			manager, err := prepareInferenceJobManager(
+				job.GPUResourceID,
 			)
+
+			if err == nil {
+
+				inferenceResult, err = manager.Execute(
+					executionCtx,
+					configDir,
+					job.ModelID,
+					job.CatalogSequence,
+					job.Inference,
+				)
+			}
 
 			executionCancel()
 
@@ -514,21 +547,65 @@ func (n *NetworkManager) runRemoteJobs(
 		)
 	}
 
-	remoteExecutorReady.Store(true)
-	defer remoteExecutorReady.Store(false)
+	var executions sync.WaitGroup
 
-	log.Print("Remote job executor ready")
+	remoteExecutorReady.Store(true)
+
+	defer func() {
+
+		remoteExecutorReady.Store(false)
+
+		executions.Wait()
+	}()
+
+	log.Print("Concurrent remote job executor ready")
 
 	for {
+
 		select {
+
 		case <-ctx.Done():
+
 			return
 
 		case job := <-remoteJobs:
-			n.executeRemoteJob(
-				ctx, master, token,
-				nodeID, dir, configDir, job,
-			)
+
+			if ctx.Err() != nil {
+				return
+			}
+
+			if !validRemoteJob(job, nodeID) {
+				continue
+			}
+
+			if !activeRemoteReservations.Acquire(job) {
+
+				// Duplicate delivery or conflicting local
+				// reservation. The Master may redeliver.
+				continue
+			}
+
+			executions.Add(1)
+
+			go func(job protocol.Job) {
+
+				defer executions.Done()
+
+				defer activeRemoteReservations.Release(
+					job.ID,
+				)
+
+				n.executeRemoteJob(
+					ctx,
+					master,
+					token,
+					nodeID,
+					dir,
+					configDir,
+					job,
+				)
+
+			}(job)
 		}
 	}
 }

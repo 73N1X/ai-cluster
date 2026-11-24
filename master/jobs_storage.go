@@ -32,10 +32,6 @@ runtime_id TEXT NOT NULL DEFAULT '',
 
 		`CREATE INDEX IF NOT EXISTS idx_jobs_worker
          ON jobs(worker_id, status, expires_at)`,
-
-		`CREATE UNIQUE INDEX IF NOT EXISTS idx_jobs_active_worker
-         ON jobs(worker_id)
-         WHERE status IN ('queued', 'dispatched', 'running')`,
 	}
 
 	for _, statement := range statements {
@@ -45,6 +41,10 @@ runtime_id TEXT NOT NULL DEFAULT '',
 	}
 
 	if err := migrateRuntimeJobColumns(); err != nil {
+		return err
+	}
+
+	if err := initGPUReservationStorage(); err != nil {
 		return err
 	}
 

@@ -2,35 +2,77 @@ package main
 
 import (
 	"ai-cluster/protocol"
-	"sync/atomic"
+	"sort"
+	"sync"
 	"time"
 )
 
-var inferenceEngineSnapshot atomic.Pointer[protocol.InferenceEngineTelemetry]
+var inferenceEngineSnapshots = struct {
+	sync.RWMutex
+	Entries map[string]*protocol.InferenceEngineTelemetry
+}{
+	Entries: make(map[string]*protocol.InferenceEngineTelemetry),
+}
 
 func snapshotInferenceEngines() []protocol.InferenceEngineTelemetry {
-	snapshot := inferenceEngineSnapshot.Load()
 
-	if snapshot == nil {
-		return nil
+	inferenceEngineSnapshots.RLock()
+	defer inferenceEngineSnapshots.RUnlock()
+
+	keys := make(
+		[]string, 0,
+		len(inferenceEngineSnapshots.Entries),
+	)
+
+	for key := range inferenceEngineSnapshots.Entries {
+		keys = append(keys, key)
 	}
 
-	result := *snapshot
+	sort.Strings(keys)
 
-	if result.LastUsedAt != nil {
-		lastUsed := *result.LastUsedAt
-		result.LastUsedAt = &lastUsed
+	var results []protocol.InferenceEngineTelemetry
+
+	for _, key := range keys {
+
+		result := *inferenceEngineSnapshots.Entries[key]
+
+		if result.LastUsedAt != nil {
+			lastUsed := *result.LastUsedAt
+			result.LastUsedAt = &lastUsed
+		}
+
+		results = append(results, result)
 	}
 
-	return []protocol.InferenceEngineTelemetry{result}
+	return results
 }
 
 func publishInferenceEngineState(
 	engine *persistentInferenceEngine,
 	state protocol.InferenceEngineState,
 ) {
+	publishGPUInferenceEngineState(
+		"", engine, state,
+	)
+}
+
+func publishGPUInferenceEngineState(
+	resourceID string,
+	engine *persistentInferenceEngine,
+	state protocol.InferenceEngineState,
+) {
+
 	if engine == nil {
-		inferenceEngineSnapshot.Store(nil)
+
+		inferenceEngineSnapshots.Lock()
+
+		delete(
+			inferenceEngineSnapshots.Entries,
+			resourceID,
+		)
+
+		inferenceEngineSnapshots.Unlock()
+
 		return
 	}
 
@@ -67,5 +109,21 @@ func publishInferenceEngineState(
 		snapshot.LastUsedAt = &lastUsed
 	}
 
-	inferenceEngineSnapshot.Store(snapshot)
+	inferenceEngineSnapshots.Lock()
+
+	inferenceEngineSnapshots.Entries[resourceID] = snapshot
+
+	inferenceEngineSnapshots.Unlock()
+}
+
+func (m *inferenceEngineManager) publishState(
+	engine *persistentInferenceEngine,
+	state protocol.InferenceEngineState,
+) {
+
+	publishGPUInferenceEngineState(
+		m.resourceID,
+		engine,
+		state,
+	)
 }

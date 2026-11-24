@@ -186,24 +186,25 @@ func createInferenceJob(
 		return
 	}
 
-	var active int
+	job.GPUResourceID = inferenceGPUReservation(
+		worker,
+		job.Inference,
+	)
 
-	err = tx.QueryRowContext(ctx, `
-        SELECT COUNT(*) FROM jobs
-        WHERE status IN ('queued', 'dispatched', 'running')
-        AND (worker_id = ? OR target_node_id = ?)
-    `,
+	available, err := gpuReservationAvailable(
+		ctx,
+		tx,
 		worker.ID,
-		worker.ID,
-	).Scan(&active)
+		job.GPUResourceID,
+	)
 
 	if err != nil {
 		apiError(w, 500, "storage error")
 		return
 	}
 
-	if active != 0 {
-		apiError(w, 409, "worker busy")
+	if !available {
+		apiError(w, 409, "worker or GPU resource busy")
 		return
 	}
 
@@ -218,8 +219,9 @@ func createInferenceJob(
         INSERT INTO jobs (
             id, type, status, worker_id,
             target_node_id, created_at, expires_at,
-            model_id, catalog_sequence, inference_request
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            model_id, catalog_sequence, inference_request,
+            gpu_resource_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `,
 		job.ID,
 		job.Type,
@@ -231,6 +233,7 @@ func createInferenceJob(
 		job.ModelID,
 		job.CatalogSequence,
 		string(payload),
+		job.GPUResourceID,
 	)
 
 	if err != nil {
