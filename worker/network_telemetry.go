@@ -151,6 +151,11 @@ func workerCapabilities() *protocol.WorkerCapabilities {
 			!benchmarkEnabled &&
 			remoteExecutorReady.Load(),
 
+		MultiBackendPerformance: runtime.GOOS == "windows" &&
+			runtime.GOARCH == "amd64" &&
+			!benchmarkEnabled &&
+			remoteExecutorReady.Load(),
+
 		MultiBackendInference: runtime.GOOS == "windows" &&
 			runtime.GOARCH == "amd64" &&
 			!benchmarkEnabled &&

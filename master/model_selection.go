@@ -16,7 +16,8 @@ func modelNodeReady(
 
 	if node != nil &&
 		node.Compute != nil &&
-		node.Compute.RuntimeRecoveryPending {
+		(node.Compute.RuntimeRecoveryPending ||
+			node.Compute.ModelRecoveryPending) {
 
 		return false
 	}

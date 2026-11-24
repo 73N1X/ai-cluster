@@ -47,7 +47,29 @@ func ValidPerformanceBenchmark(
 
 	if request.BenchmarkProfile == "" {
 		return request.BenchmarkRuntimeID == "" &&
-			request.BenchmarkDriverAPI == 0
+			request.BenchmarkDriverAPI == 0 &&
+			request.BenchmarkVulkanDriverUUID == "" &&
+			request.BenchmarkVulkanDriverVersion == 0
+	}
+
+	if request.Backend == "Vulkan" {
+
+		if request.BenchmarkDriverAPI <= 0 ||
+			uint64(request.BenchmarkDriverAPI) > uint64(^uint32(0)) {
+
+			return false
+		}
+
+		expected, ok := PerformanceVulkanBenchmarkRequest(
+			request.BenchmarkProfile,
+			request.GPUUUID,
+			request.BenchmarkRuntimeID,
+			uint32(request.BenchmarkDriverAPI),
+			request.BenchmarkVulkanDriverUUID,
+			request.BenchmarkVulkanDriverVersion,
+		)
+
+		return ok && *expected == *request
 	}
 
 	expected, ok := PerformanceBenchmarkRequest(

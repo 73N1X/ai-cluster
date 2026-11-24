@@ -40,7 +40,8 @@ func validateInferenceBackend(
 			)
 		}
 
-		if request.BenchmarkProfile != "" {
+		if request.BenchmarkProfile != "" &&
+			request.Backend != "Vulkan" {
 			return fmt.Errorf(
 				"explicit backend benchmarks not supported yet",
 			)

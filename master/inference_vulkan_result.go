@@ -121,11 +121,5 @@ func validateVulkanInferenceResult(
 		)
 	}
 
-	if request.BenchmarkProfile != "" {
-		return fmt.Errorf(
-			"Vulkan benchmarks not enabled yet",
-		)
-	}
-
 	return nil
 }

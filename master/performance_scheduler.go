@@ -65,6 +65,12 @@ func performanceProfileFresh(
 
 	request := job.Inference
 
+	if request.Backend == "Vulkan" {
+		return performanceVulkanProfileFresh(
+			ctx, tx, job,
+		)
+	}
+
 	var measured int64
 
 	err := tx.QueryRowContext(ctx, `
@@ -269,45 +275,15 @@ func schedulePerformanceBenchmark(
 		return nil, nil
 	}
 
-	runtime := masterRuntimeDistribution(
-		node.Compute.RuntimeID,
-	)
-
-	if runtime == nil {
+	// Do not evict a resident engine merely to benchmark
+	// another backend.
+	if len(node.Compute.Engines) != 0 {
 		return nil, nil
 	}
 
-	for _, device := range node.Compute.CUDADevices {
-
-		if device.ComputeMajor < runtime.MinComputeMajor ||
-			node.Compute.CUDADriverAPI < runtime.MinCUDADriverAPI {
-			continue
-		}
-
-		if device.ComputeMajor >= 12 &&
-			runtime.CUDAToolkit < 12080 {
-			continue
-		}
-
-		request, ok := protocol.PerformanceBenchmarkRequest(
-			protocol.PerformanceBasicV1,
-			strings.ToLower(device.UUID),
-			node.Compute.RuntimeID,
-			node.Compute.CUDADriverAPI,
-		)
-
-		if !ok {
-			continue
-		}
-
-		if !performanceDeviceMemoryReady(
-			node,
-			device,
-			model,
-			request.ContextTokens,
-		) {
-			continue
-		}
+	for _, request := range performanceBenchmarkCandidates(
+		node, model,
+	) {
 
 		now := time.Now().UTC().Truncate(time.Second)
 

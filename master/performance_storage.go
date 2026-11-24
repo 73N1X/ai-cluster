@@ -60,7 +60,11 @@ func initPerformanceStorage() error {
         )
     `)
 
-	return err
+	if err != nil {
+		return err
+	}
+
+	return initPerformanceStorageV2()
 }
 
 func optionalPerformanceBytes(value uint64) any {
@@ -83,6 +87,18 @@ func storePerformanceProfile(
 		job.Inference.BenchmarkProfile == "" ||
 		result.Status != protocol.JobCompleted ||
 		result.Inference == nil {
+		return nil
+	}
+
+	if err := storePerformanceProfileV2(
+		ctx, tx, job, result,
+	); err != nil {
+		return err
+	}
+
+	// Vulkan is stored exclusively in the generic schema.
+	// CUDA retains legacy storage for compatibility.
+	if result.Inference.Backend == "Vulkan" {
 		return nil
 	}
 

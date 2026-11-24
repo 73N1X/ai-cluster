@@ -3,7 +3,8 @@ package protocol
 import "time"
 
 type WorkerCapabilities struct {
-	MultiBackendInference bool `json:"multi_backend_inference,omitempty"`
+	MultiBackendPerformance bool `json:"multi_backend_performance,omitempty"`
+	MultiBackendInference   bool `json:"multi_backend_inference,omitempty"`
 
 	NativeVulkanProbe bool `json:"native_vulkan_probe,omitempty"`
 

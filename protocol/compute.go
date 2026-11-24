@@ -3,6 +3,7 @@ package protocol
 import "time"
 
 type ComputeTelemetry struct {
+	ModelRecoveryPending   bool `json:"model_recovery_pending,omitempty"`
 	RuntimeRecoveryPending bool `json:"runtime_recovery_pending,omitempty"`
 
 	PhysicalGPUMatches []VulkanPhysicalMatch `json:"physical_gpu_matches,omitempty"`

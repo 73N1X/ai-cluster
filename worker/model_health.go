@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -65,15 +66,32 @@ func snapshotModelHealth() []protocol.InstalledModelTelemetry {
 	return result
 }
 
+var modelRecoveryComplete atomic.Bool
+
 func refreshModelHealth(
 	ctx context.Context,
 	dataDir string,
 ) {
-	if !maintenanceGate.TryLock() {
-		return
+	for !maintenanceGate.TryLock() {
+
+		timer := time.NewTimer(time.Second)
+
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+
+		case <-timer.C:
+		}
 	}
 
 	defer maintenanceGate.Unlock()
+
+	if ctx.Err() != nil {
+		return
+	}
+
+	recoveryContext := ctx
 
 	ctx, cancel := context.WithTimeout(
 		ctx, 10*time.Minute,
@@ -168,4 +186,8 @@ func refreshModelHealth(
 		"Model health scan completed: %d verified models",
 		len(verified),
 	)
+
+	if recoveryContext.Err() == nil && ctx.Err() == nil {
+		modelRecoveryComplete.Store(true)
+	}
 }

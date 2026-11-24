@@ -118,6 +118,9 @@ func (h *hardwareCache) snapshot() (
 
 	compute.Runtimes = snapshotInstalledRuntimeHealth()
 
+	compute.ModelRecoveryPending =
+		!modelRecoveryComplete.Load()
+
 	compute.Models = snapshotModelHealth()
 
 	compute.Engines = snapshotInferenceEngines()
@@ -305,13 +308,7 @@ func startHardwareService(
 		},
 	)
 
-	go runHardwareLoop(
-		ctx,
-		10*time.Minute,
-		func() {
-			refreshModelHealth(ctx, dir)
-		},
-	)
+	go runModelHealthLoop(ctx, dir)
 
 	return cache
 }

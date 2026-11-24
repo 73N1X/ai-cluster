@@ -91,11 +91,9 @@ func inferenceJobCompatible(
 	}
 
 	if job.Inference.BenchmarkProfile != "" {
-		if node.Compute == nil ||
-			node.Compute.RuntimeID !=
-				job.Inference.BenchmarkRuntimeID ||
-			node.Compute.CUDADriverAPI !=
-				job.Inference.BenchmarkDriverAPI {
+		if !benchmarkDeviceIdentityCompatible(
+			node, job.Inference,
+		) {
 			return false
 		}
 	}

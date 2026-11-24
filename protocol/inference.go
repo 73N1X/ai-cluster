@@ -11,6 +11,10 @@ const (
 )
 
 type InferenceRequest struct {
+	BenchmarkVulkanDriverUUID string `json:"benchmark_vulkan_driver_uuid,omitempty"`
+
+	BenchmarkVulkanDriverVersion uint32 `json:"benchmark_vulkan_driver_version,omitempty"`
+
 	RuntimeID string `json:"runtime_id,omitempty"`
 	Backend   string `json:"backend,omitempty"`
 

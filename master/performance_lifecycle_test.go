@@ -286,6 +286,64 @@ func TestAutomaticPerformanceLifecycle(t *testing.T) {
 		t.Fatal("Stored profile mismatch", err)
 	}
 
+	var backend string
+	var driverAPI int
+
+	err = db.QueryRow(`
+        SELECT backend, driver_api, tokens_per_second
+        FROM performance_profiles_v2
+        WHERE worker_id = ?
+        AND gpu_uuid = ?
+    `, id, strings.ToLower(gpuA)).Scan(
+		&backend, &driverAPI, &speed,
+	)
+
+	if err != nil ||
+		backend != "CUDA" ||
+		driverAPI != 13040 ||
+		speed != 80 {
+
+		t.Fatal("Generic CUDA profile mismatch", err)
+	}
+
+	// Remove only the V2 copy in the isolated test database.
+	// Initialization must migrate the legacy profile again.
+	if _, err := db.Exec(`
+        DELETE FROM performance_profiles_v2
+    `); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := initPerformanceStorageV2(); err != nil {
+		t.Fatal("Legacy performance migration failed", err)
+	}
+
+	err = db.QueryRow(`
+        SELECT COUNT(*)
+        FROM performance_profiles_v2
+    `).Scan(&count)
+
+	if err != nil || count != 1 {
+		t.Fatal("Migrated profile count mismatch", count, err)
+	}
+
+	if err := initPerformanceStorageV2(); err != nil {
+		t.Fatal(err)
+	}
+
+	err = db.QueryRow(`
+        SELECT COUNT(*)
+        FROM performance_profiles_v2
+    `).Scan(&count)
+
+	if err != nil || count != 1 {
+		t.Fatal("Migration is not idempotent", count, err)
+	}
+
+	t.Log("Generic CUDA storage verified")
+	t.Log("Legacy CUDA migration verified")
+	t.Log("Idempotent V2 initialization verified")
+
 	// Storage initialization must preserve profiles.
 	if err := initJobStorage(); err != nil {
 		t.Fatal(err)

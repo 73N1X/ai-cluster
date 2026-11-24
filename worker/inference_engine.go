@@ -206,13 +206,26 @@ func executeInference(
 			return result, err
 		}
 
-		if request.BenchmarkProfile != "" &&
-			(resources.Runtime.ID != request.BenchmarkRuntimeID ||
-				gpu.DriverAPI != request.BenchmarkDriverAPI) {
+		if request.BenchmarkProfile != "" {
 
-			return result, fmt.Errorf(
-				"benchmark runtime or CUDA driver changed",
-			)
+			if resources.Runtime.ID != request.BenchmarkRuntimeID ||
+				gpu.DriverAPI != request.BenchmarkDriverAPI ||
+				effectiveInferenceBackend(gpu.Backend) !=
+					effectiveInferenceBackend(request.Backend) {
+
+				return result, fmt.Errorf(
+					"benchmark runtime or backend identity changed",
+				)
+			}
+
+			if request.Backend == "Vulkan" &&
+				(gpu.VulkanDriverUUID != request.BenchmarkVulkanDriverUUID ||
+					gpu.VulkanDriverVersion != request.BenchmarkVulkanDriverVersion) {
+
+				return result, fmt.Errorf(
+					"benchmark Vulkan driver identity changed",
+				)
+			}
 		}
 
 		engineCtx := ctx
