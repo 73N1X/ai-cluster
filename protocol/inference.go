@@ -37,6 +37,8 @@ type InferenceRequest struct {
 }
 
 type InferenceResult struct {
+	Distributed *DistributedInferenceMeasurement `json:"distributed,omitempty"`
+
 	ShardPlan *InferenceShardPlan `json:"shard_plan,omitempty"`
 
 	ShardMeasurements []InferenceShardMeasurement `json:"shard_measurements,omitempty"`

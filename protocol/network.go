@@ -3,6 +3,8 @@ package protocol
 import "time"
 
 type WorkerCapabilities struct {
+	DistributedInference bool `json:"distributed_inference,omitempty"`
+
 	LocalModelSharding bool `json:"local_model_sharding,omitempty"`
 
 	MultiGPUExecution bool `json:"multi_gpu_execution,omitempty"`

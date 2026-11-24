@@ -29,6 +29,16 @@ func validRemoteJob(
 		return false
 	}
 
+	if isDistributedInferenceJob(job) {
+		return validDistributedInferenceAssignment(
+			job, nodeID,
+		)
+	}
+
+	if job.Distributed != nil {
+		return false
+	}
+
 	if job.Type != protocol.JobInference &&
 		job.Inference != nil {
 		return false
@@ -225,6 +235,20 @@ func (n *NetworkManager) executeRemoteJob(
 	job protocol.Job,
 ) {
 	if !validRemoteJob(job, nodeID) {
+		return
+	}
+
+	if isDistributedInferenceJob(job) {
+
+		n.executeDistributedJob(
+			ctx,
+			master,
+			token,
+			nodeID,
+			configDir,
+			job,
+		)
+
 		return
 	}
 

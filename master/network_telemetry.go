@@ -36,6 +36,19 @@ func validateNetworkTelemetry(node *protocol.Node) error {
 
 	capabilities := node.Capabilities
 
+	if capabilities.DistributedInference &&
+		(!capabilities.MultiGPUExecution ||
+			!capabilities.InferenceExecution ||
+			!capabilities.GPUSelection ||
+			!capabilities.PrivateNetwork ||
+			node.OS != "windows" ||
+			node.Arch != "amd64") {
+
+		return fmt.Errorf(
+			"invalid distributed inference capability",
+		)
+	}
+
 	if capabilities.LocalModelSharding &&
 		(!capabilities.MultiGPUExecution ||
 			!capabilities.InferenceExecution ||

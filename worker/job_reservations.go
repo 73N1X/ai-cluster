@@ -29,6 +29,14 @@ func (r *remoteJobReservations) Acquire(
 		return false
 	}
 
+	if isDistributedInferenceJob(job) &&
+		!validDistributedInferenceAssignment(
+			job, job.WorkerID,
+		) {
+
+		return false
+	}
+
 	resourceID := job.GPUResourceID
 
 	if job.Inference != nil &&

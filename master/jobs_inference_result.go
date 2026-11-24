@@ -69,6 +69,10 @@ func validateInferenceJobResult(
 
 	output := result.Inference
 
+	if output != nil && output.Distributed != nil {
+		return fmt.Errorf("unexpected distributed inference result")
+	}
+
 	if output == nil ||
 		result.Error != "" {
 		return fmt.Errorf("missing completed inference result")

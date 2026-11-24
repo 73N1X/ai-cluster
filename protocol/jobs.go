@@ -6,10 +6,12 @@ type JobType string
 type JobStatus string
 
 const (
-	JobBenchmark        JobType = "benchmark_tcp"
-	JobRuntimeProvision JobType = "runtime_provision"
-	JobModelProvision   JobType = "model_provision"
-	JobInference        JobType = "inference"
+	JobBenchmark            JobType = "benchmark_tcp"
+	JobRuntimeProvision     JobType = "runtime_provision"
+	JobModelProvision       JobType = "model_provision"
+	JobInference            JobType = "inference"
+	JobDistributedInference JobType = "distributed_inference"
+	JobRPCParticipant       JobType = "rpc_participant"
 )
 
 const (
@@ -22,6 +24,8 @@ const (
 )
 
 type Job struct {
+	Distributed *DistributedInferenceAssignment `json:"distributed,omitempty"`
+
 	GPUResourceID string `json:"gpu_resource_id,omitempty"`
 
 	Inference       *InferenceRequest `json:"inference,omitempty"`

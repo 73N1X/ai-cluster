@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-const Version = "0.5.18-dev"
+const Version = "0.6.0-dev"
 const NodeTimeout = 20 * time.Second
 
 var (
@@ -247,11 +247,20 @@ func main() {
 	mux.HandleFunc("GET /api/v1/admin/jobs", auth(listJobs))
 	mux.HandleFunc("POST /api/v1/admin/jobs/runtime", auth(createRuntimeJob))
 	mux.HandleFunc("POST /api/v1/admin/jobs/inference", auth(createInferenceJob))
+	mux.HandleFunc(
+		"POST /api/v1/admin/jobs/distributed-inference",
+		auth(createDistributedInferenceJob),
+	)
 
 	mux.HandleFunc("POST /api/v1/admin/nodes/revoke", auth(revokeNode))
 	mux.HandleFunc("POST /api/v1/nodes/enroll", enrollNode)
 	mux.HandleFunc("POST /api/v1/nodes/heartbeat", authenticatedHeartbeat)
 	mux.HandleFunc("POST /api/v1/nodes/jobs/result", submitJobResult)
+	mux.HandleFunc(
+		"POST /api/v1/nodes/jobs/distributed-control",
+		controlDistributedInference,
+	)
+
 	mux.HandleFunc("GET /api/v1/nodes/control", serveWorkerControl)
 
 	mux.HandleFunc("GET /api/v1/nodes", auth(persistentListNodes))

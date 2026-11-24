@@ -32,6 +32,24 @@ func dispatchJob(
 
 	defer tx.Rollback()
 
+	distributed, handled, err :=
+		dispatchDistributedInference(
+			ctx, tx, &node, credentialHash,
+		)
+
+	if err != nil {
+		return nil, err
+	}
+
+	if handled {
+
+		if err := tx.Commit(); err != nil {
+			return nil, err
+		}
+
+		return distributed, nil
+	}
+
 	now := time.Now().Unix()
 
 	job, err := scanJob(tx.QueryRowContext(ctx, `

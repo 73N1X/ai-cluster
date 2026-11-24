@@ -48,6 +48,10 @@ runtime_id TEXT NOT NULL DEFAULT '',
 		return err
 	}
 
+	if err := initDistributedInferenceStorage(); err != nil {
+		return err
+	}
+
 	return initPerformanceStorage()
 }
 
