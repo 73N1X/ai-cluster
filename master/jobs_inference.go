@@ -132,6 +132,7 @@ func createInferenceJob(
 	defer tx.Rollback()
 
 	var assignment *inferenceCandidate
+	var shardAssignment *inferenceShardCandidate
 
 	if automatic {
 
@@ -144,26 +145,56 @@ func createInferenceJob(
 		)
 
 		if errors.Is(err, errNoInferenceCandidate) {
-			apiError(
-				w, 409,
-				"no eligible inference worker",
-			)
-			return
-		}
 
-		if err != nil {
+			selected, shardErr :=
+				selectAutomaticInferenceShard(
+					ctx,
+					tx,
+					request.ModelID,
+					masterModelCatalog.Sequence,
+					request.Inference,
+				)
+
+			if errors.Is(
+				shardErr, errNoInferenceCandidate,
+			) {
+
+				apiError(
+					w, 409,
+					"no eligible inference worker",
+				)
+
+				return
+			}
+
+			if shardErr != nil {
+				apiError(w, 500, "sharding scheduler error")
+				return
+			}
+
+			shardAssignment = selected
+
+			request.WorkerID = selected.WorkerID
+			request.Inference = selected.Request
+
+			sharded = true
+
+		} else if err != nil {
+
 			apiError(w, 500, "scheduler error")
 			return
+
+		} else {
+
+			assignment = &candidate
+
+			request.WorkerID = candidate.WorkerID
+
+			request.Inference = inferenceCandidateRequest(
+				candidate,
+				request.Inference,
+			)
 		}
-
-		assignment = &candidate
-
-		request.WorkerID = candidate.WorkerID
-
-		request.Inference = inferenceCandidateRequest(
-			candidate,
-			request.Inference,
-		)
 	}
 
 	worker, err := loadJobNode(
@@ -206,12 +237,22 @@ func createInferenceJob(
 
 	if sharded {
 
-		plan, err := authorizeInferenceShardPlan(
-			worker,
-			job.ModelID,
-			job.CatalogSequence,
-			job.Inference,
-		)
+		var plan *protocol.InferenceShardPlan
+		var err error
+
+		if shardAssignment != nil {
+
+			plan = shardAssignment.Plan
+
+		} else {
+
+			plan, err = authorizeInferenceShardPlan(
+				worker,
+				job.ModelID,
+				job.CatalogSequence,
+				job.Inference,
+			)
+		}
 
 		if err != nil {
 
@@ -354,6 +395,19 @@ func createInferenceJob(
 			assignment.Resident,
 			assignment.Measured,
 			assignment.EstimatedMS,
+		)
+	}
+
+	if shardAssignment != nil {
+
+		log.Printf(
+			"Automatic sharded inference assigned: job=%s | worker=%s | runtime=%s | GPUs=%d | required_bytes=%d | headroom_bytes=%d",
+			job.ID,
+			shardAssignment.WorkerID,
+			job.Inference.RuntimeID,
+			len(shardAssignment.Plan.Allocations),
+			shardAssignment.Plan.TotalRequiredBytes,
+			shardAssignment.HeadroomBytes,
 		)
 	}
 
