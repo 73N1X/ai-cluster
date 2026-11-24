@@ -132,15 +132,15 @@ func main() {
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
 	connected := false
-	var network *NetworkManager
+	networkStarted := false
+	networkDone := make(chan struct{})
 
 	defer func() {
-		if network != nil {
-			network.Close()
+		stop()
+		if networkStarted {
+			<-networkDone
 		}
 	}()
-
-	nextNetworkAttempt := time.Time{}
 
 	nextProbe := time.Time{}
 	for {
@@ -167,29 +167,16 @@ func main() {
 			connected = true
 		}
 
-		if err == nil && network == nil &&
-			time.Now().After(nextNetworkAttempt) {
+		if err == nil && !networkStarted {
+			networkStarted = true
 
-			log.Print("Initializing integrated private network")
+			go func(snapshot protocol.Node) {
+				defer close(networkDone)
 
-			nm, networkErr := startNetwork(
-				ctx, master, token, node, dir,
-			)
-
-			if networkErr != nil {
-				log.Printf("Private network unavailable: %v", networkErr)
-				nextNetworkAttempt = time.Now().Add(15 * time.Second)
-			} else {
-				network = nm
-				go network.runDiagnostics(ctx)
-				log.Printf("Private network connected: %s", network.Address)
-
-				if ready := os.Getenv("AI_CLUSTER_UPDATE_READY"); ready != "" {
-					if err := os.WriteFile(ready, []byte(Version), 0600); err != nil {
-						log.Printf("Update readiness error: %v", err)
-					}
-				}
-			}
+				runNetworkService(
+					ctx, master, token, snapshot, dir,
+				)
+			}(node)
 		}
 
 		select {
