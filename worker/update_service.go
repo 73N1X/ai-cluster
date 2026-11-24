@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"time"
 )
 
@@ -36,7 +35,7 @@ func runUpdateService(ctx context.Context, dir string, stop context.CancelFunc) 
 			if err != nil {
 				log.Printf("Update check failed: %v", err)
 			} else if manifest != nil &&
-				strconv.FormatUint(manifest.Sequence, 10) != os.Getenv("AI_CLUSTER_SKIP_SEQUENCE") {
+				!isUpdateRejected(dir, manifest.Sequence) {
 				log.Printf(
 					"New update available: %s (sequence %d)",
 					manifest.Version,

@@ -325,6 +325,10 @@ func restartPreviousWorker(target string, sequence uint64) error {
 }
 
 func rollbackWorker(target, backup string, sequence uint64) error {
+	if err := persistRejectedUpdate(sequence); err != nil {
+		log.Printf("Could not persist rejected update: %v", err)
+	}
+
 	log.Print("Rolling back to previous Worker")
 
 	if err := replaceUpdateFile(backup, target); err != nil {
