@@ -32,7 +32,7 @@ func loadInferenceRequest(
 	}
 
 	if len(payload) == 0 ||
-		len(payload) > 32768 {
+		len(payload) > protocol.MaxInferenceRequestJSONBytes {
 		return fmt.Errorf(
 			"invalid stored inference request",
 		)

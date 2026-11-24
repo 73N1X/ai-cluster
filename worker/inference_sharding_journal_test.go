@@ -133,7 +133,7 @@ func TestMaximumShardedInferenceJournal(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if len(encoded) > 65536 {
+	if len(encoded) > protocol.MaxInferenceResultJSONBytes {
 		t.Fatal("Sharded result exceeds HTTP limit")
 	}
 
@@ -169,7 +169,7 @@ func TestMaximumShardedInferenceJournal(t *testing.T) {
 	}
 
 	t.Logf(
-		"Eight GPU result: %d / 65536 bytes",
+		"Eight GPU result: %d / 524288 bytes",
 		len(encoded),
 	)
 

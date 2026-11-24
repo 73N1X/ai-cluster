@@ -91,7 +91,9 @@ func runWorkerControl(
 
 			log.Print("Real-time control channel connected")
 
-			conn.SetReadLimit(4096)
+			conn.SetReadLimit(protocol.MaxInferenceStreamFrameBytes)
+
+			registerWorkerControl(conn)
 
 			for ctx.Err() == nil {
 				var event protocol.ControlEvent
@@ -105,6 +107,10 @@ func runWorkerControl(
 
 				if err != nil {
 					break
+				}
+
+				if handleInferenceControlEvent(conn, event) {
+					continue
 				}
 
 				if event.Type != protocol.ControlUpdateAvailable ||
@@ -126,6 +132,8 @@ func runWorkerControl(
 				}
 			}
 
+			unregisterWorkerControl(conn)
+			cancelDisconnectedInferenceStreams(conn)
 			conn.CloseNow()
 
 			if time.Since(started) >= 30*time.Second {

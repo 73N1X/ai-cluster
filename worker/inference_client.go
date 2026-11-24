@@ -15,7 +15,7 @@ import (
 	"unicode/utf8"
 )
 
-const inferenceHTTPResponseLimit = 256 * 1024
+const inferenceHTTPResponseLimit = protocol.MaxInferenceResultJSONBytes
 
 type inferenceClient struct {
 	baseURL string
@@ -186,10 +186,7 @@ func (c *inferenceClient) health(
 	return response.Status == "ok", nil
 }
 
-type inferenceChatMessage struct {
-	Role    string `json:"role"`
-	Content string `json:"content"`
-}
+type inferenceChatMessage = protocol.InferenceMessage
 
 type inferenceChatRequest struct {
 	Model string `json:"model"`
@@ -248,12 +245,7 @@ func (c *inferenceClient) complete(
 	payload := inferenceChatRequest{
 		Model: modelID,
 
-		Messages: []inferenceChatMessage{
-			{
-				Role:    "user",
-				Content: request.Prompt,
-			},
-		},
+		Messages: protocol.InferenceMessages(request),
 
 		MaxTokens:   request.MaxTokens,
 		Temperature: request.Temperature,
@@ -263,32 +255,44 @@ func (c *inferenceClient) complete(
 
 	started := time.Now()
 
-	status, raw, err := c.request(
-		ctx,
-		http.MethodPost,
-		"/v1/chat/completions",
-		payload,
-	)
+	var response inferenceChatResponse
 
-	if err != nil {
-		return result, err
+	if request.Stream {
+		streamed, err := c.streamCompletion(ctx, payload)
+
+		if err != nil {
+			return result, err
+		}
+
+		response = streamed
+
+	} else {
+
+		status, raw, err := c.request(
+			ctx,
+			http.MethodPost,
+			"/v1/chat/completions",
+			payload,
+		)
+
+		if err != nil {
+			return result, err
+		}
+
+		if status != http.StatusOK {
+			return result, fmt.Errorf(
+				"inference completion HTTP %d", status,
+			)
+		}
+
+		if err := json.Unmarshal(
+			raw, &response,
+		); err != nil {
+			return result, err
+		}
 	}
 
 	elapsed := time.Since(started)
-
-	if status != http.StatusOK {
-		return result, fmt.Errorf(
-			"inference completion HTTP %d", status,
-		)
-	}
-
-	var response inferenceChatResponse
-
-	if err := json.Unmarshal(
-		raw, &response,
-	); err != nil {
-		return result, err
-	}
 
 	if len(response.Choices) != 1 {
 		return result, fmt.Errorf(

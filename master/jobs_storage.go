@@ -194,6 +194,14 @@ func migrateRuntimeJobColumns() error {
 
 	defer tx.Rollback()
 
+	migrations = append(migrations, struct {
+		name      string
+		statement string
+	}{
+		"cancel_requested",
+		"ALTER TABLE jobs ADD COLUMN cancel_requested INTEGER NOT NULL DEFAULT 0",
+	})
+
 	for _, migration := range migrations {
 		if columns[migration.name] {
 			continue

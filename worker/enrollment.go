@@ -45,7 +45,7 @@ func post(ctx context.Context, master, token, endpoint string, node any, expecte
 		return resp.StatusCode, fmt.Errorf("master returned HTTP %d", resp.StatusCode)
 	}
 	if out != nil {
-		err = json.NewDecoder(io.LimitReader(resp.Body, 65536)).Decode(out)
+		err = json.NewDecoder(io.LimitReader(resp.Body, protocol.MaxInferenceJobJSONBytes)).Decode(out)
 	} else {
 		_, err = io.Copy(io.Discard, io.LimitReader(resp.Body, 65536))
 	}

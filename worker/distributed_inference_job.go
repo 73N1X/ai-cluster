@@ -86,6 +86,9 @@ func validDistributedInferenceAssignment(
 		) == nil &&
 			request.ContextTokens ==
 				plan.ContextTokens &&
+			protocol.LegacyInferenceLimits(request) &&
+			!request.Stream &&
+			len(request.Messages) == 0 &&
 			request.Backend == "" &&
 			request.RuntimeID == "" &&
 			request.GPUUUID == "" &&

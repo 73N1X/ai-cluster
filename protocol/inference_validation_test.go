@@ -25,7 +25,7 @@ func TestInferenceRequestValidation(t *testing.T) {
 		},
 
 		"oversized prompt": func(r *InferenceRequest) {
-			r.Prompt = strings.Repeat("a", 4097)
+			r.Prompt = strings.Repeat("a", MaxInferencePromptBytes+1)
 		},
 
 		"invalid context": func(r *InferenceRequest) {
@@ -33,7 +33,7 @@ func TestInferenceRequestValidation(t *testing.T) {
 		},
 
 		"excessive output": func(r *InferenceRequest) {
-			r.MaxTokens = 513
+			r.MaxTokens = MaxInferenceTokens + 1
 		},
 
 		"negative temperature": func(r *InferenceRequest) {

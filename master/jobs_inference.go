@@ -2,6 +2,7 @@ package main
 
 import (
 	"ai-cluster/protocol"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -22,15 +23,10 @@ func createInferenceJob(
 		return
 	}
 
-	var request struct {
-		WorkerID string `json:"worker_id"`
-		ModelID  string `json:"model_id"`
-
-		Inference *protocol.InferenceRequest `json:"inference"`
-	}
+	var request inferenceAdmissionRequest
 
 	r.Body = http.MaxBytesReader(
-		w, r.Body, 32768,
+		w, r.Body, protocol.MaxInferenceRequestJSONBytes,
 	)
 
 	decoder := json.NewDecoder(r.Body)
@@ -49,11 +45,60 @@ func createInferenceJob(
 		return
 	}
 
+	if request.Inference != nil && request.Inference.Stream {
+		apiError(w, 400, "streaming requires chat completions API")
+		return
+	}
+
+	job, admissionErr := admitInferenceJob(
+		r.Context(), request,
+	)
+
+	if admissionErr != nil {
+		apiError(w, admissionErr.Status, admissionErr.Message)
+		return
+	}
+
+	job.Inference = nil
+	respond(w, 201, job)
+}
+
+type inferenceAdmissionRequest struct {
+	WorkerID  string                     `json:"worker_id"`
+	ModelID   string                     `json:"model_id"`
+	Inference *protocol.InferenceRequest `json:"inference"`
+}
+
+type inferenceAdmissionError struct {
+	Status  int
+	Message string
+}
+
+func newInferenceAdmissionError(
+	status int,
+	message string,
+) *inferenceAdmissionError {
+	return &inferenceAdmissionError{
+		Status:  status,
+		Message: message,
+	}
+}
+
+func admitInferenceJob(
+	ctx context.Context,
+	request inferenceAdmissionRequest,
+) (*protocol.Job, *inferenceAdmissionError) {
+
+	if !inferenceJobsEnabled() {
+		return nil, newInferenceAdmissionError(
+			503, "inference jobs disabled",
+		)
+	}
+
 	automatic := request.WorkerID == "auto"
 
 	if automatic && !automaticInferenceEnabled() {
-		apiError(w, 503, "automatic inference disabled")
-		return
+		return nil, newInferenceAdmissionError(503, "automatic inference disabled")
 	}
 
 	if (!automatic && !telemetryNodeID.MatchString(
@@ -61,15 +106,13 @@ func createInferenceJob(
 	)) || request.ModelID == "" ||
 		len(request.ModelID) > 128 {
 
-		apiError(w, 400, "invalid inference target")
-		return
+		return nil, newInferenceAdmissionError(400, "invalid inference target")
 	}
 
 	if err := protocol.ValidateInferenceRequest(
 		request.Inference,
 	); err != nil {
-		apiError(w, 400, err.Error())
-		return
+		return nil, newInferenceAdmissionError(400, err.Error())
 	}
 
 	sharded :=
@@ -77,22 +120,19 @@ func createInferenceJob(
 
 	if request.Inference.ShardPlan != nil {
 
-		apiError(w, 400, "client cannot authorize shard plan")
-		return
+		return nil, newInferenceAdmissionError(400, "client cannot authorize shard plan")
 	}
 
 	if sharded {
 
 		if !localModelShardingEnabled() {
 
-			apiError(w, 503, "local model sharding disabled")
-			return
+			return nil, newInferenceAdmissionError(503, "local model sharding disabled")
 		}
 
 		if automatic {
 
-			apiError(w, 400, "automatic sharding unavailable")
-			return
+			return nil, newInferenceAdmissionError(400, "automatic sharding unavailable")
 		}
 	}
 
@@ -102,31 +142,21 @@ func createInferenceJob(
 			request.Inference.GPUUUID != "" ||
 			request.Inference.BenchmarkProfile != "") {
 
-		apiError(
-			w, 400,
-			"automatic inference cannot specify device, backend, runtime or benchmark",
-		)
-
-		return
+		return nil, newInferenceAdmissionError(400, "automatic inference cannot specify device, backend, runtime or benchmark")
 	}
 
 	if masterModelCatalog == nil {
-		apiError(w, 503, "model catalog unavailable")
-		return
+		return nil, newInferenceAdmissionError(503, "model catalog unavailable")
 	}
 
-	ctx := r.Context()
-
 	if err := expireJobs(ctx); err != nil {
-		apiError(w, 500, "storage error")
-		return
+		return nil, newInferenceAdmissionError(500, "storage error")
 	}
 
 	tx, err := db.BeginTx(ctx, nil)
 
 	if err != nil {
-		apiError(w, 500, "storage error")
-		return
+		return nil, newInferenceAdmissionError(500, "storage error")
 	}
 
 	defer tx.Rollback()
@@ -159,17 +189,11 @@ func createInferenceJob(
 				shardErr, errNoInferenceCandidate,
 			) {
 
-				apiError(
-					w, 409,
-					"no eligible inference worker",
-				)
-
-				return
+				return nil, newInferenceAdmissionError(409, "no eligible inference worker")
 			}
 
 			if shardErr != nil {
-				apiError(w, 500, "sharding scheduler error")
-				return
+				return nil, newInferenceAdmissionError(500, "sharding scheduler error")
 			}
 
 			shardAssignment = selected
@@ -181,8 +205,7 @@ func createInferenceJob(
 
 		} else if err != nil {
 
-			apiError(w, 500, "scheduler error")
-			return
+			return nil, newInferenceAdmissionError(500, "scheduler error")
 
 		} else {
 
@@ -202,15 +225,13 @@ func createInferenceJob(
 	)
 
 	if err != nil {
-		apiError(w, 409, "worker unavailable")
-		return
+		return nil, newInferenceAdmissionError(409, "worker unavailable")
 	}
 
 	id, err := generateSecret()
 
 	if err != nil {
-		apiError(w, 500, "job generation failed")
-		return
+		return nil, newInferenceAdmissionError(500, "job generation failed")
 	}
 
 	now := time.Now().UTC().Truncate(time.Second)
@@ -256,8 +277,7 @@ func createInferenceJob(
 
 		if err != nil {
 
-			apiError(w, 409, err.Error())
-			return
+			return nil, newInferenceAdmissionError(409, err.Error())
 		}
 
 		job.Inference.ShardPlan = plan
@@ -267,28 +287,21 @@ func createInferenceJob(
 
 		if err != nil {
 
-			apiError(w, 500, "invalid authorized shard plan")
-			return
+			return nil, newInferenceAdmissionError(500, "invalid authorized shard plan")
 		}
 
 		job.GPUResourceID = shardResources[0]
 
 		if !shardedInferenceJobCompatible(worker, &job) {
 
-			apiError(w, 409, "worker not ready for sharding")
-			return
+			return nil, newInferenceAdmissionError(409, "worker not ready for sharding")
 		}
 
 	} else {
 
 		if !inferenceJobCompatible(worker, &job) {
 
-			apiError(
-				w, 409,
-				"worker not ready for requested inference",
-			)
-
-			return
+			return nil, newInferenceAdmissionError(409, "worker not ready for requested inference")
 		}
 
 		job.GPUResourceID = inferenceGPUReservation(
@@ -312,20 +325,17 @@ func createInferenceJob(
 	)
 
 	if err != nil {
-		apiError(w, 500, "storage error")
-		return
+		return nil, newInferenceAdmissionError(500, "storage error")
 	}
 
 	if !available {
-		apiError(w, 409, "worker or GPU resource busy")
-		return
+		return nil, newInferenceAdmissionError(409, "worker or GPU resource busy")
 	}
 
 	payload, err := json.Marshal(job.Inference)
 
-	if err != nil || len(payload) > 32768 {
-		apiError(w, 400, "invalid inference encoding")
-		return
+	if err != nil || len(payload) > protocol.MaxInferenceRequestJSONBytes {
+		return nil, newInferenceAdmissionError(400, "invalid inference encoding")
 	}
 
 	_, err = tx.ExecContext(ctx, `
@@ -350,8 +360,7 @@ func createInferenceJob(
 	)
 
 	if err != nil {
-		apiError(w, 500, "job storage failed")
-		return
+		return nil, newInferenceAdmissionError(500, "job storage failed")
 	}
 
 	if sharded {
@@ -364,22 +373,41 @@ func createInferenceJob(
 			shardResources,
 		); err != nil {
 
-			apiError(w, 500, "GPU group reservation failed")
-			return
+			return nil, newInferenceAdmissionError(500, "GPU group reservation failed")
 		}
 
 		if err := verifyInferenceShardReservations(
 			ctx, tx, &job,
 		); err != nil {
 
-			apiError(w, 500, "GPU group verification failed")
-			return
+			return nil, newInferenceAdmissionError(500, "GPU group verification failed")
+		}
+	}
+
+	var streamSession *inferenceStreamSession
+
+	if job.Inference.Stream {
+		streamSession, err = registerInferenceStream(
+			job.ID, job.WorkerID,
+		)
+
+		if err != nil {
+			return nil, newInferenceAdmissionError(
+				503, "stream capacity unavailable",
+			)
 		}
 	}
 
 	if err := tx.Commit(); err != nil {
-		apiError(w, 500, "storage error")
-		return
+		if streamSession != nil {
+			unregisterInferenceStream(
+				job.ID, streamSession,
+			)
+		}
+
+		return nil, newInferenceAdmissionError(
+			500, "storage error",
+		)
 	}
 
 	if assignment != nil {
@@ -411,8 +439,5 @@ func createInferenceJob(
 		)
 	}
 
-	// Do not echo the user's prompt unnecessarily.
-	job.Inference = nil
-
-	respond(w, 201, job)
+	return &job, nil
 }

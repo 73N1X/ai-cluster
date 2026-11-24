@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 )
 
-const maxJobJournalBytes = 128 * 1024
+const maxJobJournalBytes = protocol.MaxInferenceJobJSONBytes
 
 type jobJournal struct {
 	Job    protocol.Job        `json:"job"`

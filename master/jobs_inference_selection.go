@@ -46,6 +46,10 @@ func inferenceJobCompatible(
 		return false
 	}
 
+	if !inferenceRequestSupported(node, job.Inference) {
+		return false
+	}
+
 	switch job.Inference.Backend {
 
 	case "":

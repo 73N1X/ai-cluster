@@ -449,8 +449,20 @@ func (n *NetworkManager) executeRemoteJob(
 			var inferenceResult protocol.InferenceResult
 
 			var err error
+			streamCleanup := func() {}
 
-			if isShardedInferenceJob(job) {
+			if job.Inference.Stream ||
+				len(job.Inference.Messages) != 0 {
+				executionCtx, streamCleanup, err =
+					beginWorkerInferenceStream(
+						executionCtx,
+						job.ID,
+					)
+			}
+
+			if err != nil {
+				// Do not execute without a valid stream transport.
+			} else if isShardedInferenceJob(job) {
 
 				inferenceResult, err = executeShardedInference(
 					executionCtx,
@@ -479,6 +491,12 @@ func (n *NetworkManager) executeRemoteJob(
 				}
 
 			}
+
+			if err == nil {
+				err = finalizeWorkerInferenceStream(executionCtx)
+			}
+
+			streamCleanup()
 
 			executionCancel()
 

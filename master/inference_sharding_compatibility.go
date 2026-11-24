@@ -23,6 +23,10 @@ func shardedInferenceJobCompatible(
 
 	request := job.Inference
 
+	if !inferenceRequestSupported(node, request) {
+		return false
+	}
+
 	if request.ShardPlan == nil ||
 		protocol.ValidateInferenceShardingRequest(
 			request,

@@ -203,6 +203,9 @@ func createDistributedInferenceJob(
 	inference := request.Inference
 
 	if inference == nil ||
+		!protocol.LegacyInferenceLimits(inference) ||
+		inference.Stream ||
+		len(inference.Messages) != 0 ||
 		inference.Backend != "" ||
 		inference.RuntimeID != "" ||
 		inference.GPUUUID != "" ||

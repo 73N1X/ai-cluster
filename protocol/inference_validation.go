@@ -3,8 +3,6 @@ package protocol
 import (
 	"fmt"
 	"math"
-	"strings"
-	"unicode/utf8"
 )
 
 func ValidateInferenceRequest(
@@ -14,10 +12,12 @@ func ValidateInferenceRequest(
 		return fmt.Errorf("missing inference request")
 	}
 
-	if !utf8.ValidString(request.Prompt) ||
-		strings.TrimSpace(request.Prompt) == "" ||
-		len(request.Prompt) > MaxInferencePromptBytes {
-		return fmt.Errorf("invalid inference prompt")
+	if request.Stream && request.BenchmarkProfile != "" {
+		return fmt.Errorf("streaming unavailable for benchmarks")
+	}
+
+	if err := validateInferenceMessages(request); err != nil {
+		return err
 	}
 
 	if request.ContextTokens < MinInferenceContext ||

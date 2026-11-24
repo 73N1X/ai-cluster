@@ -1,16 +1,23 @@
 package protocol
 
 const (
-	MaxInferencePromptBytes = 4096
-	MaxInferenceOutputBytes = 8192
+	MaxInferencePromptBytes = 128 * 1024
+	MaxInferenceOutputBytes = 64 * 1024
 
 	MinInferenceContext = 512
-	MaxInferenceContext = 8192
+	MaxInferenceContext = 32768
 
-	MaxInferenceTokens = 512
+	MaxInferenceTokens = 4096
 )
 
+type InferenceMessage struct {
+	Role    string `json:"role"`
+	Content string `json:"content"`
+}
+
 type InferenceRequest struct {
+	Stream bool `json:"stream,omitempty"`
+
 	ShardGPUUUIDs []string `json:"shard_gpu_uuids,omitempty"`
 
 	ShardPlan *InferenceShardPlan `json:"shard_plan,omitempty"`
@@ -28,7 +35,9 @@ type InferenceRequest struct {
 
 	GPUUUID string `json:"gpu_uuid,omitempty"`
 
-	Prompt string `json:"prompt"`
+	Prompt string `json:"prompt,omitempty"`
+
+	Messages []InferenceMessage `json:"messages,omitempty"`
 
 	ContextTokens int `json:"context_tokens"`
 	MaxTokens     int `json:"max_tokens"`

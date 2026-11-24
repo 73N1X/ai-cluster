@@ -185,6 +185,17 @@ func workerCapabilities() *protocol.WorkerCapabilities {
 			runtime.GOARCH == "amd64" &&
 			!benchmarkEnabled &&
 			remoteExecutorReady.Load(),
+		ChatMessages: runtime.GOOS == "windows" &&
+			runtime.GOARCH == "amd64" &&
+			!benchmarkEnabled &&
+			remoteExecutorReady.Load(),
+
+		InferenceStreaming: runtime.GOOS == "windows" &&
+			runtime.GOARCH == "amd64" &&
+			!benchmarkEnabled &&
+			remoteExecutorReady.Load() &&
+			workerControlConnected(),
+
 		InferenceExecution: runtime.GOOS == "windows" &&
 			runtime.GOARCH == "amd64" &&
 			!benchmarkEnabled &&

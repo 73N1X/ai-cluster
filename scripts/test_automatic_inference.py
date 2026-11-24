@@ -35,7 +35,7 @@ with connect() as db:
 
     node = json.loads(row["payload"])
 
-    assert node["version"] == "0.6.2-dev"
+    assert node["version"] == "0.7.0-dev"
 
     active = db.execute("""
         SELECT COUNT(*) FROM jobs

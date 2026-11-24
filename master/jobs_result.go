@@ -23,7 +23,7 @@ func submitJobResult(
 
 	var result protocol.JobResult
 
-	r.Body = http.MaxBytesReader(w, r.Body, 65536)
+	r.Body = http.MaxBytesReader(w, r.Body, protocol.MaxInferenceResultJSONBytes)
 
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()

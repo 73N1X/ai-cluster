@@ -144,6 +144,35 @@ func dispatchJob(
 			return nil, err
 		}
 
+		if job.Inference.Stream &&
+			findInferenceStream(job.ID) == nil {
+
+			_, err := tx.ExecContext(ctx, `
+            UPDATE jobs
+            SET cancel_requested = 1,
+                finished_at = CASE
+                    WHEN status = 'queued' THEN ?
+                    ELSE finished_at
+                END,
+                status = CASE
+                    WHEN status = 'queued' THEN 'failed'
+                    ELSE status
+                END
+            WHERE id = ?
+            AND status IN ('queued', 'dispatched')
+        `, now, job.ID)
+
+			if err != nil {
+				return nil, err
+			}
+
+			if err := tx.Commit(); err != nil {
+				return nil, err
+			}
+
+			return nil, nil
+		}
+
 		if len(job.Inference.ShardGPUUUIDs) != 0 {
 
 			if !shardedInferenceJobCompatible(

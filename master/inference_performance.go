@@ -118,7 +118,7 @@ func scoreInferenceCandidate(
 
 	// Approximation until a model-specific tokenizer
 	// is available on the Master.
-	promptTokens := (len(request.Prompt) + 3) / 4
+	promptTokens := (protocol.InferenceInputBytes(request) + 3) / 4
 
 	// Reserve approximate chat-template overhead.
 	promptTokens += 32

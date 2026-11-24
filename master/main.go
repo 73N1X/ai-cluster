@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-const Version = "0.6.2-dev"
+const Version = "0.7.0-dev"
 const NodeTimeout = 20 * time.Second
 
 var (
@@ -231,6 +231,16 @@ func main() {
 	if err := initDashboard(mux); err != nil {
 		log.Fatal(err)
 	}
+
+	mux.HandleFunc(
+		"GET /v1/models",
+		openAIAuth(listOpenAIModels),
+	)
+
+	mux.HandleFunc(
+		"POST /v1/chat/completions",
+		openAIAuth(openAIConcurrencyGuard(openAIChatCompletions)),
+	)
 
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		respond(w, 200, map[string]any{

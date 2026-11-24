@@ -36,6 +36,17 @@ func validateNetworkTelemetry(node *protocol.Node) error {
 
 	capabilities := node.Capabilities
 
+	if (capabilities.ChatMessages ||
+		capabilities.InferenceStreaming) &&
+		!capabilities.InferenceExecution {
+		return fmt.Errorf("invalid chat inference capabilities")
+	}
+
+	if capabilities.InferenceStreaming &&
+		!capabilities.ChatMessages {
+		return fmt.Errorf("streaming requires chat capability")
+	}
+
 	if capabilities.DistributedInference &&
 		(!capabilities.MultiGPUExecution ||
 			!capabilities.InferenceExecution ||

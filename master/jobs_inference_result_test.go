@@ -65,7 +65,7 @@ func TestInferenceJobResultValidation(t *testing.T) {
 			r.Inference.Text = ""
 		},
 		"oversized response": func(r *protocol.JobResult) {
-			r.Inference.Text = strings.Repeat("a", 8193)
+			r.Inference.Text = strings.Repeat("a", protocol.MaxInferenceOutputBytes+1)
 		},
 		"invalid metrics": func(r *protocol.JobResult) {
 			r.Inference.TokensPerSecond = math.NaN()

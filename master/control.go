@@ -185,15 +185,46 @@ func serveWorkerControl(
 	}
 
 	defer conn.CloseNow()
-	conn.SetReadLimit(4096)
 
-	ctx := conn.CloseRead(r.Context())
+	registerMasterControl(id, conn)
+	defer unregisterMasterControl(id, conn)
+	conn.SetReadLimit(protocol.MaxInferenceStreamFrameBytes)
+
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+
+	go func() {
+		defer cancel()
+
+		for ctx.Err() == nil {
+			var event protocol.ControlEvent
+
+			if err := wsjson.Read(
+				ctx, conn, &event,
+			); err != nil {
+				return
+			}
+
+			if !controlAuthorized(ctx, id, credential) {
+				return
+			}
+
+			if err := handleWorkerControlEvent(
+				ctx, id, conn, event,
+			); err != nil {
+				return
+			}
+		}
+	}()
 
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
 
 	ping := time.NewTicker(15 * time.Second)
 	defer ping.Stop()
+
+	cancellationTicker := time.NewTicker(time.Second)
+	defer cancellationTicker.Stop()
 
 	var sent uint64
 
@@ -227,6 +258,14 @@ func serveWorkerControl(
 			return
 
 		case <-ticker.C:
+
+		case <-cancellationTicker.C:
+
+			if err := deliverPendingInferenceCancellations(
+				ctx, id, conn,
+			); err != nil {
+				return
+			}
 
 		case <-ping.C:
 			pingCtx, cancel := context.WithTimeout(
