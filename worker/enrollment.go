@@ -71,6 +71,13 @@ func main() {
 		log.Fatal("HTTPS required")
 	}
 	master := strings.TrimRight(u.String(), "/")
+
+	releaseInstance, err := acquireWorkerInstance(master)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer releaseInstance()
+
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		log.Fatal(err)
