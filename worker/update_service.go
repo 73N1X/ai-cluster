@@ -53,7 +53,13 @@ func runUpdateService(ctx context.Context, dir string, stop context.CancelFunc) 
 					log.Printf("Update download failed: %v", err)
 				} else {
 					log.Printf("Update downloaded and verified: %s", path)
-					if err := launchUpdateInstaller(ctx, path, manifest); err != nil {
+					installErr := launchUpdateInstaller(ctx, path, manifest)
+
+					if err := os.Remove(path); err != nil {
+						log.Printf("Update staging cleanup: %v", err)
+					}
+
+					if err := installErr; err != nil {
 						log.Printf("Update installer failed: %v", err)
 					} else {
 						log.Print("Installer ready; shutting down Worker")
