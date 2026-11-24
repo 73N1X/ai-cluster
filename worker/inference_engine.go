@@ -156,6 +156,15 @@ func (m *inferenceEngineManager) Execute(
 ) {
 	started := time.Now()
 
+	if request != nil &&
+		(len(request.ShardGPUUUIDs) != 0 ||
+			request.ShardPlan != nil) {
+
+		return result, fmt.Errorf(
+			"sharded request requires dedicated execution path",
+		)
+	}
+
 	if err := protocol.ValidateInferenceRequest(
 		request,
 	); err != nil {

@@ -126,25 +126,74 @@ func dispatchJob(
 			return nil, err
 		}
 
-		if job.GPUResourceID != "" {
+		if len(job.Inference.ShardGPUUUIDs) != 0 {
 
-			if !workerSupportsGPUReservations(&node) {
+			if !shardedInferenceJobCompatible(
+				&node, job,
+			) {
+
 				return nil, nil
 			}
 
-			current := inferenceGPUReservation(
-				&node,
-				job.Inference,
+			if err := verifyInferenceShardReservations(
+				ctx, tx, job,
+			); err != nil {
+
+				return nil, err
+			}
+
+			if time.Until(job.ExpiresAt) < 2*time.Minute {
+				return nil, nil
+			}
+
+		} else {
+
+			if job.Inference.ShardPlan != nil {
+
+				return nil, errors.New(
+					"unexpected shard plan",
+				)
+			}
+
+			resources, err := loadReservedGPUResources(
+				ctx,
+				tx,
+				job.ID,
+				job.GPUResourceID,
 			)
 
-			if current != job.GPUResourceID {
+			if err != nil {
+				return nil, err
+			}
+
+			if len(resources) > 1 {
+
+				return nil, errors.New(
+					"unexpected GPU group reservation",
+				)
+			}
+
+			if job.GPUResourceID != "" {
+
+				if !workerSupportsGPUReservations(&node) {
+					return nil, nil
+				}
+
+				current := inferenceGPUReservation(
+					&node,
+					job.Inference,
+				)
+
+				if current != job.GPUResourceID {
+					return nil, nil
+				}
+			}
+
+			if !inferenceJobCompatible(&node, job) ||
+				time.Until(job.ExpiresAt) < 2*time.Minute {
 				return nil, nil
 			}
-		}
 
-		if !inferenceJobCompatible(&node, job) ||
-			time.Until(job.ExpiresAt) < 2*time.Minute {
-			return nil, nil
 		}
 
 	default:

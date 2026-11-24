@@ -34,18 +34,30 @@ func validRemoteJob(
 		return false
 	}
 
-	if job.GPUResourceID != "" {
+	if job.Inference != nil &&
+		(len(job.Inference.ShardGPUUUIDs) != 0 ||
+			job.Inference.ShardPlan != nil) {
 
-		if !protocol.ValidGPUResourceID(job.GPUResourceID) ||
-			job.Type != protocol.JobInference ||
-			job.Inference == nil ||
-			job.Inference.BenchmarkProfile != "" ||
-			!protocol.ValidInferenceGPUUUID(
-				job.Inference.GPUUUID,
-			) {
-
+		if !validShardedInferenceAssignment(job) {
 			return false
 		}
+
+	} else {
+
+		if job.GPUResourceID != "" {
+
+			if !protocol.ValidGPUResourceID(job.GPUResourceID) ||
+				job.Type != protocol.JobInference ||
+				job.Inference == nil ||
+				job.Inference.BenchmarkProfile != "" ||
+				!protocol.ValidInferenceGPUUUID(
+					job.Inference.GPUUUID,
+				) {
+
+				return false
+			}
+		}
+
 	}
 
 	switch job.Type {
@@ -221,7 +233,8 @@ func (n *NetworkManager) executeRemoteJob(
 	)
 	defer cancel()
 
-	if job.GPUResourceID != "" {
+	if job.GPUResourceID != "" &&
+		!isShardedInferenceJob(job) {
 
 		maintenanceGate.RLock()
 		defer maintenanceGate.RUnlock()
@@ -411,19 +424,36 @@ func (n *NetworkManager) executeRemoteJob(
 
 			var inferenceResult protocol.InferenceResult
 
-			manager, err := prepareInferenceJobManager(
-				job.GPUResourceID,
-			)
+			var err error
 
-			if err == nil {
+			if isShardedInferenceJob(job) {
 
-				inferenceResult, err = manager.Execute(
+				inferenceResult, err = executeShardedInference(
 					executionCtx,
 					configDir,
 					job.ModelID,
 					job.CatalogSequence,
 					job.Inference,
 				)
+
+			} else {
+
+				var manager *inferenceEngineManager
+				manager, err = prepareInferenceJobManager(
+					job.GPUResourceID,
+				)
+
+				if err == nil {
+
+					inferenceResult, err = manager.Execute(
+						executionCtx,
+						configDir,
+						job.ModelID,
+						job.CatalogSequence,
+						job.Inference,
+					)
+				}
+
 			}
 
 			executionCancel()

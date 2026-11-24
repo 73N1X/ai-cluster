@@ -5,6 +5,7 @@ import (
 )
 
 const inferenceOutputLimit = 128 * 1024
+const inferenceShardingOutputLimit = 2 * 1024 * 1024
 
 type inferenceOutputBuffer struct {
 	mu sync.Mutex
@@ -20,7 +21,7 @@ func newInferenceOutputBuffer(
 ) *inferenceOutputBuffer {
 
 	if limit <= 0 ||
-		limit > inferenceOutputLimit {
+		limit > inferenceShardingOutputLimit {
 		limit = inferenceOutputLimit
 	}
 

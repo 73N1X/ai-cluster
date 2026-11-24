@@ -23,6 +23,21 @@ func TestInferenceStorageMigration(t *testing.T) {
 		"100.64.0.1",
 	)
 
+	// Reconstruct the schema before sharding constraints existed.
+	// The production migration must restore these triggers.
+	for _, trigger := range []string{
+		"shard_exclusive_member_insert",
+		"shard_exclusive_job_INSERT",
+		"shard_exclusive_job_UPDATE",
+	} {
+
+		if _, err := db.Exec(
+			"DROP TRIGGER IF EXISTS " + trigger,
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	_, err := db.Exec(
 		"ALTER TABLE jobs DROP COLUMN inference_request",
 	)
@@ -87,6 +102,28 @@ func TestInferenceStorageMigration(t *testing.T) {
 
 	t.Log("Previous runtime job preserved")
 	t.Log("Repeated migration verified")
+
+	var restoredTriggers int
+
+	if err := db.QueryRow(`
+        SELECT COUNT(*)
+        FROM sqlite_master
+        WHERE type = 'trigger'
+        AND name IN (
+            'shard_exclusive_member_insert',
+            'shard_exclusive_job_INSERT',
+            'shard_exclusive_job_UPDATE'
+        )
+    `).Scan(&restoredTriggers); err != nil {
+
+		t.Fatal(err)
+	}
+
+	if restoredTriggers != 3 {
+		t.Fatal("Sharding constraints not restored by migration")
+	}
+
+	t.Log("Sharding constraints restored successfully")
 
 	request := &protocol.InferenceRequest{
 		Prompt:        "Write a thread-safe Go cache.",

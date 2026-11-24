@@ -13,6 +13,10 @@ func validateInferenceBackend(
 	request *InferenceRequest,
 ) error {
 
+	if len(request.ShardGPUUUIDs) != 0 {
+		return ValidateInferenceShardingRequest(request)
+	}
+
 	switch request.Backend {
 
 	case "":

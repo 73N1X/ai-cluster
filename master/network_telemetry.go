@@ -36,6 +36,18 @@ func validateNetworkTelemetry(node *protocol.Node) error {
 
 	capabilities := node.Capabilities
 
+	if capabilities.LocalModelSharding &&
+		(!capabilities.MultiGPUExecution ||
+			!capabilities.InferenceExecution ||
+			!capabilities.GPUSelection ||
+			node.OS != "windows" ||
+			node.Arch != "amd64") {
+
+		return fmt.Errorf(
+			"invalid local model sharding capability",
+		)
+	}
+
 	if capabilities.MultiGPUExecution &&
 		(!capabilities.InferenceExecution ||
 			!capabilities.GPUSelection ||

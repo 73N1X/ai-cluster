@@ -31,6 +31,19 @@ func (r *remoteJobReservations) Acquire(
 
 	resourceID := job.GPUResourceID
 
+	if job.Inference != nil &&
+		(len(job.Inference.ShardGPUUUIDs) != 0 ||
+			job.Inference.ShardPlan != nil) {
+
+		if !validShardedInferenceAssignment(job) {
+			return false
+		}
+
+		// Sharded execution is initially Worker-exclusive.
+		// Preserve the physical identity on the job itself.
+		resourceID = ""
+	}
+
 	if resourceID != "" {
 
 		if !protocol.ValidGPUResourceID(resourceID) ||

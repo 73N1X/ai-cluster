@@ -1,5 +1,7 @@
 package protocol
 
+import "reflect"
+
 const PerformanceBasicV1 = "basic-v1"
 
 func PerformanceBenchmarkRequest(
@@ -69,7 +71,7 @@ func ValidPerformanceBenchmark(
 			request.BenchmarkVulkanDriverVersion,
 		)
 
-		return ok && *expected == *request
+		return ok && reflect.DeepEqual(expected, request)
 	}
 
 	expected, ok := PerformanceBenchmarkRequest(
@@ -79,5 +81,5 @@ func ValidPerformanceBenchmark(
 		request.BenchmarkDriverAPI,
 	)
 
-	return ok && *expected == *request
+	return ok && reflect.DeepEqual(expected, request)
 }

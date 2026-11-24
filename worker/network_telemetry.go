@@ -143,6 +143,11 @@ func snapshotNetworkTelemetry() *protocol.NetworkTelemetry {
 func workerCapabilities() *protocol.WorkerCapabilities {
 	return &protocol.WorkerCapabilities{
 
+		LocalModelSharding: runtime.GOOS == "windows" &&
+			runtime.GOARCH == "amd64" &&
+			!benchmarkEnabled &&
+			remoteExecutorReady.Load(),
+
 		MultiGPUExecution: runtime.GOOS == "windows" &&
 			runtime.GOARCH == "amd64" &&
 			!benchmarkEnabled &&

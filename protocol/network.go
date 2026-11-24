@@ -3,6 +3,8 @@ package protocol
 import "time"
 
 type WorkerCapabilities struct {
+	LocalModelSharding bool `json:"local_model_sharding,omitempty"`
+
 	MultiGPUExecution bool `json:"multi_gpu_execution,omitempty"`
 
 	MultiBackendPerformance bool `json:"multi_backend_performance,omitempty"`

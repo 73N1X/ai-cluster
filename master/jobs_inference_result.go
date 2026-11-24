@@ -96,104 +96,124 @@ func validateInferenceJobResult(
 		)
 	}
 
-	switch job.Inference.Backend {
+	if len(job.Inference.ShardGPUUUIDs) != 0 {
 
-	case "Vulkan":
-
-		if err := validateVulkanInferenceResult(
-			job,
-			output,
+		if err := validateShardedInferenceResult(
+			job, output,
 		); err != nil {
 			return err
 		}
 
-	case "", "CUDA":
+	} else {
 
-		if output.Backend != "" &&
-			output.Backend != "CUDA" {
+		if output.ShardPlan != nil ||
+			len(output.ShardMeasurements) != 0 {
 
 			return fmt.Errorf(
-				"unexpected inference backend",
+				"unexpected sharding result",
 			)
 		}
 
-		if output.VulkanAPIVersion != 0 ||
-			output.VulkanDriverVersion != 0 ||
-			output.VulkanDriverUUID != "" ||
-			output.VulkanModelBufferBytes != 0 ||
-			output.VulkanKVBufferBytes != 0 ||
-			output.VulkanComputeBufferBytes != 0 {
+		switch job.Inference.Backend {
 
+		case "Vulkan":
+
+			if err := validateVulkanInferenceResult(
+				job,
+				output,
+			); err != nil {
+				return err
+			}
+
+		case "", "CUDA":
+
+			if output.Backend != "" &&
+				output.Backend != "CUDA" {
+
+				return fmt.Errorf(
+					"unexpected inference backend",
+				)
+			}
+
+			if output.VulkanAPIVersion != 0 ||
+				output.VulkanDriverVersion != 0 ||
+				output.VulkanDriverUUID != "" ||
+				output.VulkanModelBufferBytes != 0 ||
+				output.VulkanKVBufferBytes != 0 ||
+				output.VulkanComputeBufferBytes != 0 {
+
+				return fmt.Errorf(
+					"unexpected Vulkan measurements in CUDA result",
+				)
+			}
+
+			if output.CUDAModelBufferBytes != 0 &&
+				(output.GPUUUID == "" ||
+					output.CUDAModelBufferBytes > output.VRAMTotalBytes) {
+				return fmt.Errorf("invalid CUDA model buffer measurement")
+			}
+
+			if output.CUDAKVBufferBytes != 0 ||
+				output.CUDAComputeBufferBytes != 0 {
+
+				if output.GPUUUID == "" ||
+					output.CUDAModelBufferBytes == 0 ||
+					output.CUDAKVBufferBytes > output.VRAMTotalBytes ||
+					output.CUDAComputeBufferBytes > output.VRAMTotalBytes ||
+					output.VRAMTotalBytes > 16*1024*1024*1024*1024 {
+
+					return fmt.Errorf(
+						"invalid CUDA memory measurements",
+					)
+				}
+
+				if output.CUDAModelBufferBytes+
+					output.CUDAKVBufferBytes+
+					output.CUDAComputeBufferBytes >
+					output.VRAMTotalBytes {
+
+					return fmt.Errorf(
+						"CUDA buffer measurements exceed device capacity",
+					)
+				}
+			}
+
+			if output.GPUUUID != "" {
+				if !cudaDeviceUUID.MatchString(output.GPUUUID) {
+					return fmt.Errorf("invalid inference GPU UUID")
+				}
+
+				if output.CUDADriverAPI <= 0 ||
+					output.CUDADriverAPI > 100000 {
+					return fmt.Errorf("invalid inference CUDA driver")
+				}
+
+				if output.VRAMTotalBytes == 0 ||
+					output.VRAMTotalBytes > 16*1024*1024*1024*1024 ||
+					output.VRAMFreeBeforeBytes > output.VRAMTotalBytes ||
+					output.VRAMEstimatedBytes == 0 ||
+					output.VRAMEstimatedBytes > output.VRAMFreeBeforeBytes {
+					return fmt.Errorf("invalid inference VRAM accounting")
+				}
+
+				if output.ModelCatalogSequence == 0 ||
+					output.ModelCatalogSequence != job.CatalogSequence {
+					return fmt.Errorf("invalid inference catalog identity")
+				}
+			} else if output.CUDADriverAPI != 0 ||
+				output.VRAMTotalBytes != 0 ||
+				output.VRAMFreeBeforeBytes != 0 ||
+				output.VRAMEstimatedBytes != 0 ||
+				output.ModelCatalogSequence != 0 {
+				return fmt.Errorf("incomplete inference GPU identity")
+			}
+
+		default:
 			return fmt.Errorf(
-				"unexpected Vulkan measurements in CUDA result",
+				"unsupported inference result backend",
 			)
 		}
 
-		if output.CUDAModelBufferBytes != 0 &&
-			(output.GPUUUID == "" ||
-				output.CUDAModelBufferBytes > output.VRAMTotalBytes) {
-			return fmt.Errorf("invalid CUDA model buffer measurement")
-		}
-
-		if output.CUDAKVBufferBytes != 0 ||
-			output.CUDAComputeBufferBytes != 0 {
-
-			if output.GPUUUID == "" ||
-				output.CUDAModelBufferBytes == 0 ||
-				output.CUDAKVBufferBytes > output.VRAMTotalBytes ||
-				output.CUDAComputeBufferBytes > output.VRAMTotalBytes ||
-				output.VRAMTotalBytes > 16*1024*1024*1024*1024 {
-
-				return fmt.Errorf(
-					"invalid CUDA memory measurements",
-				)
-			}
-
-			if output.CUDAModelBufferBytes+
-				output.CUDAKVBufferBytes+
-				output.CUDAComputeBufferBytes >
-				output.VRAMTotalBytes {
-
-				return fmt.Errorf(
-					"CUDA buffer measurements exceed device capacity",
-				)
-			}
-		}
-
-		if output.GPUUUID != "" {
-			if !cudaDeviceUUID.MatchString(output.GPUUUID) {
-				return fmt.Errorf("invalid inference GPU UUID")
-			}
-
-			if output.CUDADriverAPI <= 0 ||
-				output.CUDADriverAPI > 100000 {
-				return fmt.Errorf("invalid inference CUDA driver")
-			}
-
-			if output.VRAMTotalBytes == 0 ||
-				output.VRAMTotalBytes > 16*1024*1024*1024*1024 ||
-				output.VRAMFreeBeforeBytes > output.VRAMTotalBytes ||
-				output.VRAMEstimatedBytes == 0 ||
-				output.VRAMEstimatedBytes > output.VRAMFreeBeforeBytes {
-				return fmt.Errorf("invalid inference VRAM accounting")
-			}
-
-			if output.ModelCatalogSequence == 0 ||
-				output.ModelCatalogSequence != job.CatalogSequence {
-				return fmt.Errorf("invalid inference catalog identity")
-			}
-		} else if output.CUDADriverAPI != 0 ||
-			output.VRAMTotalBytes != 0 ||
-			output.VRAMFreeBeforeBytes != 0 ||
-			output.VRAMEstimatedBytes != 0 ||
-			output.ModelCatalogSequence != 0 {
-			return fmt.Errorf("incomplete inference GPU identity")
-		}
-
-	default:
-		return fmt.Errorf(
-			"unsupported inference result backend",
-		)
 	}
 
 	if output.EngineAgeMS < 0 ||

@@ -72,6 +72,30 @@ func createInferenceJob(
 		return
 	}
 
+	sharded :=
+		len(request.Inference.ShardGPUUUIDs) != 0
+
+	if request.Inference.ShardPlan != nil {
+
+		apiError(w, 400, "client cannot authorize shard plan")
+		return
+	}
+
+	if sharded {
+
+		if !localModelShardingEnabled() {
+
+			apiError(w, 503, "local model sharding disabled")
+			return
+		}
+
+		if automatic {
+
+			apiError(w, 400, "automatic sharding unavailable")
+			return
+		}
+	}
+
 	if automatic &&
 		(request.Inference.Backend != "" ||
 			request.Inference.RuntimeID != "" ||
@@ -178,24 +202,72 @@ func createInferenceJob(
 		ExpiresAt: now.Add(12 * time.Minute),
 	}
 
-	if !inferenceJobCompatible(worker, &job) {
-		apiError(
-			w, 409,
-			"worker not ready for requested inference",
+	var shardResources []string
+
+	if sharded {
+
+		plan, err := authorizeInferenceShardPlan(
+			worker,
+			job.ModelID,
+			job.CatalogSequence,
+			job.Inference,
 		)
-		return
+
+		if err != nil {
+
+			apiError(w, 409, err.Error())
+			return
+		}
+
+		job.Inference.ShardPlan = plan
+
+		shardResources, err =
+			protocol.InferenceShardResources(plan)
+
+		if err != nil {
+
+			apiError(w, 500, "invalid authorized shard plan")
+			return
+		}
+
+		job.GPUResourceID = shardResources[0]
+
+		if !shardedInferenceJobCompatible(worker, &job) {
+
+			apiError(w, 409, "worker not ready for sharding")
+			return
+		}
+
+	} else {
+
+		if !inferenceJobCompatible(worker, &job) {
+
+			apiError(
+				w, 409,
+				"worker not ready for requested inference",
+			)
+
+			return
+		}
+
+		job.GPUResourceID = inferenceGPUReservation(
+			worker,
+			job.Inference,
+		)
 	}
 
-	job.GPUResourceID = inferenceGPUReservation(
-		worker,
-		job.Inference,
-	)
+	reservation := job.GPUResourceID
+
+	// Temporary Worker-wide exclusion for sharded jobs.
+	if sharded {
+		reservation = ""
+	}
 
 	available, err := gpuReservationAvailable(
 		ctx,
 		tx,
 		worker.ID,
-		job.GPUResourceID,
+		reservation,
 	)
 
 	if err != nil {
@@ -239,6 +311,29 @@ func createInferenceJob(
 	if err != nil {
 		apiError(w, 500, "job storage failed")
 		return
+	}
+
+	if sharded {
+
+		if err := reserveAdditionalGPUResources(
+			ctx,
+			tx,
+			job.ID,
+			job.GPUResourceID,
+			shardResources,
+		); err != nil {
+
+			apiError(w, 500, "GPU group reservation failed")
+			return
+		}
+
+		if err := verifyInferenceShardReservations(
+			ctx, tx, &job,
+		); err != nil {
+
+			apiError(w, 500, "GPU group verification failed")
+			return
+		}
 	}
 
 	if err := tx.Commit(); err != nil {

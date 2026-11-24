@@ -11,6 +11,10 @@ const (
 )
 
 type InferenceRequest struct {
+	ShardGPUUUIDs []string `json:"shard_gpu_uuids,omitempty"`
+
+	ShardPlan *InferenceShardPlan `json:"shard_plan,omitempty"`
+
 	BenchmarkVulkanDriverUUID string `json:"benchmark_vulkan_driver_uuid,omitempty"`
 
 	BenchmarkVulkanDriverVersion uint32 `json:"benchmark_vulkan_driver_version,omitempty"`
@@ -33,6 +37,10 @@ type InferenceRequest struct {
 }
 
 type InferenceResult struct {
+	ShardPlan *InferenceShardPlan `json:"shard_plan,omitempty"`
+
+	ShardMeasurements []InferenceShardMeasurement `json:"shard_measurements,omitempty"`
+
 	Backend string `json:"backend,omitempty"`
 
 	VulkanAPIVersion    uint32 `json:"vulkan_api_version,omitempty"`

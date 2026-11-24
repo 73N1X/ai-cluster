@@ -51,6 +51,16 @@ func handleComputeProbeMode() bool {
 func runIsolatedCUDAProbe(
 	ctx context.Context,
 ) protocol.ComputeTelemetry {
+
+	return runIsolatedCUDAProbeWithEnvironment(
+		ctx, nil,
+	)
+}
+
+func runIsolatedCUDAProbeWithEnvironment(
+	ctx context.Context,
+	environment []string,
+) protocol.ComputeTelemetry {
 	result := protocol.ComputeTelemetry{
 		MeasuredAt: time.Now().UTC(),
 	}
@@ -72,6 +82,10 @@ func runIsolatedCUDAProbe(
 		executable,
 		cudaProbeArgument,
 	)
+
+	if environment != nil {
+		cmd.Env = environment
+	}
 
 	cmd.WaitDelay = 2 * time.Second
 

@@ -117,6 +117,10 @@ func initGPUReservationStorage() error {
 		return err
 	}
 
+	if err := initGPUGroupReservationStorage(tx); err != nil {
+		return err
+	}
+
 	return tx.Commit()
 }
 
