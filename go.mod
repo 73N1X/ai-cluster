@@ -5,6 +5,7 @@ go 1.27.4
 require (
 	golang.org/x/crypto v0.59.0
 	modernc.org/sqlite v1.63.0
+	tailscale.com v1.106.0
 )
 
 require (
@@ -58,5 +59,4 @@ require (
 	modernc.org/libc v1.80.1 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.12.1 // indirect
-	tailscale.com v1.106.0 // indirect
 )

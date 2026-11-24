@@ -51,13 +51,16 @@ func post(ctx context.Context, master, token, endpoint string, node protocol.Nod
 	}
 	return resp.StatusCode, err
 }
+
+var defaultMaster = "https://clusternode.prestapp.xyz"
+
 func main() {
-	masterFlag := flag.String("master", "https://clusternode.prestapp.xyz", "Master origin")
+	masterFlag := flag.String("master", defaultMaster, "Master origin")
 	invite := flag.Bool("invite", false, "Prompt for a one-time invitation")
 	local := flag.Bool("allow-local-http", false, "Allow HTTP only on loopback for testing")
 	flag.Parse()
 	u, err := url.Parse(*masterFlag)
-	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
+	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/" && u.Path != "/dev" && u.Path != "/dev/") {
 		log.Fatal("Invalid master origin")
 	}
 	if u.Scheme != "https" && !(u.Scheme == "http" && *local && (u.Hostname() == "127.0.0.1" || u.Hostname() == "::1")) {
@@ -84,9 +87,7 @@ func main() {
 		log.Fatalf("Credential read failed: %v", err)
 	}
 	if token == "" {
-		if !*invite {
-			log.Fatal("No credential for this master. Run with --invite")
-		}
+
 		fmt.Print("Invitation (input visible): ")
 		code, _ := bufio.NewReader(os.Stdin).ReadString('\n')
 		code = strings.TrimSpace(code)
@@ -114,10 +115,22 @@ func main() {
 	} else if *invite {
 		log.Print("Existing credential retained; invitation not requested")
 	}
+	go runUpdateService(ctx, dir)
+
 	log.Printf("AI Cluster Worker v%s | %s | %s | %s", Version, id, hostname, master)
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
 	connected := false
+	var network *NetworkManager
+
+	defer func() {
+		if network != nil {
+			network.Close()
+		}
+	}()
+
+	nextNetworkAttempt := time.Time{}
+
 	nextProbe := time.Time{}
 	for {
 		if ctx.Err() != nil {
@@ -142,6 +155,26 @@ func main() {
 			log.Print("Connected to Master")
 			connected = true
 		}
+
+		if err == nil && network == nil &&
+			time.Now().After(nextNetworkAttempt) {
+
+			log.Print("Initializing integrated private network")
+
+			nm, networkErr := startNetwork(
+				ctx, master, token, node, dir,
+			)
+
+			if networkErr != nil {
+				log.Printf("Private network unavailable: %v", networkErr)
+				nextNetworkAttempt = time.Now().Add(10 * time.Minute)
+			} else {
+				network = nm
+				go network.runDiagnostics(ctx)
+				log.Printf("Private network connected: %s", network.Address)
+			}
+		}
+
 		select {
 		case <-ctx.Done():
 		case <-ticker.C:
