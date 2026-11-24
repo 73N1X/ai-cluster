@@ -282,9 +282,22 @@ func createDistributedInferenceJob(
 		ctx, tx, request.ParticipantID,
 	)
 
-	if err != nil ||
+	if err != nil || participant == nil ||
+		participant.Compute == nil {
+
+		apiError(w, 409, "participant unavailable")
+		return
+	}
+
+	participantDistribution := masterRuntimeDistribution(
+		participant.Compute.RuntimeID,
+	)
+
+	if !protocol.DistributedRPCRuntimesCompatible(
+		distribution, participantDistribution,
+	) ||
 		!distributedInferenceNodeReady(
-			participant, distribution,
+			participant, participantDistribution,
 		) {
 
 		apiError(w, 409, "participant unavailable")
@@ -334,7 +347,7 @@ func createDistributedInferenceJob(
 
 	remote, err := selectDistributedInferenceDevice(
 		participant,
-		distribution,
+		participantDistribution,
 		request.ParticipantGPUUUID,
 		required,
 	)
@@ -409,8 +422,9 @@ func createDistributedInferenceJob(
 		Request: inference,
 
 		Plan: protocol.DistributedInferencePlan{
-			RuntimeID:  distribution.ID,
-			ModelBytes: uint64(model.DownloadBytes),
+			ParticipantRuntimeID: participantDistribution.ID,
+			RuntimeID:            distribution.ID,
+			ModelBytes:           uint64(model.DownloadBytes),
 
 			ContextTokens: inference.ContextTokens,
 

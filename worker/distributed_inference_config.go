@@ -79,9 +79,12 @@ func buildDistributedInferenceArgs(
 	}
 
 	args = append(
-		args,
+		[]string{"--rpc", endpoint},
+		args...,
+	)
 
-		"--rpc", endpoint,
+	args = append(
+		args,
 
 		"--split-mode", "layer",
 		"--tensor-split", "1,1",

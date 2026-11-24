@@ -168,8 +168,26 @@ func (n *NetworkManager) executeDistributedCoordinator(
 			return result, startupCtx.Err()
 
 		case <-process.Done():
+
+			exitCode, waitErr := process.Wait()
+
+			diagnostic, _ := output.Snapshot()
+
+			diagnostic = strings.ReplaceAll(
+				diagnostic, apiKey, "[REDACTED]",
+			)
+
+			diagnostic = strings.Join(
+				strings.Fields(diagnostic), " ",
+			)
+
+			if len(diagnostic) > 380 {
+				diagnostic = diagnostic[len(diagnostic)-380:]
+			}
+
 			return result, fmt.Errorf(
-				"distributed inference server exited",
+				"distributed server exit=%d wait=%v: %s",
+				exitCode, waitErr, diagnostic,
 			)
 
 		case <-proxy.done:

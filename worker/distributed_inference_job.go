@@ -34,10 +34,16 @@ func validDistributedInferenceAssignment(
 	assignment := job.Distributed
 	plan := &assignment.Plan
 
+	expectedRuntimeID := plan.RuntimeID
+
+	if job.Type == protocol.JobRPCParticipant {
+		expectedRuntimeID = plan.ParticipantRuntimeID
+	}
+
 	if protocol.ValidateDistributedInferencePlan(
 		plan,
 	) != nil ||
-		job.RuntimeID != plan.RuntimeID ||
+		job.RuntimeID != expectedRuntimeID ||
 		!safeRuntimeFilename(job.RuntimeID) ||
 		!modelIDPattern.MatchString(job.ModelID) ||
 		!safeRuntimeFilename(job.ModelID) ||

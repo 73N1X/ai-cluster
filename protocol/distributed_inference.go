@@ -25,6 +25,8 @@ type DistributedInferenceDevice struct {
 }
 
 type DistributedInferencePlan struct {
+	ParticipantRuntimeID string `json:"participant_runtime_id"`
+
 	RuntimeID string `json:"runtime_id"`
 
 	ModelBytes    uint64 `json:"model_bytes"`
@@ -91,6 +93,13 @@ func DistributedInferenceRequiredBytes(
 func ValidateDistributedInferencePlan(
 	plan *DistributedInferencePlan,
 ) error {
+
+	if plan == nil ||
+		strings.TrimSpace(plan.ParticipantRuntimeID) == "" ||
+		len(plan.ParticipantRuntimeID) > 128 {
+
+		return fmt.Errorf("invalid participant runtime identity")
+	}
 
 	if plan == nil ||
 		plan.RuntimeID == "" ||
@@ -186,4 +195,17 @@ func RuntimeSupportsDistributedRPC(
 	}
 
 	return true
+}
+
+func DistributedRPCRuntimesCompatible(
+	coordinator, participant *RuntimeDistribution,
+) bool {
+
+	return RuntimeSupportsDistributedRPC(coordinator) &&
+		RuntimeSupportsDistributedRPC(participant) &&
+		coordinator.Engine == participant.Engine &&
+		coordinator.Version == participant.Version &&
+		coordinator.OS == participant.OS &&
+		coordinator.Arch == participant.Arch &&
+		coordinator.Backend == participant.Backend
 }

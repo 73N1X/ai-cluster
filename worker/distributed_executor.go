@@ -57,6 +57,11 @@ func (n *NetworkManager) executeDistributedJob(
 
 		message := err.Error()
 
+		log.Printf(
+			"Distributed execution failed: job=%s | %s",
+			job.ID, message,
+		)
+
 		if len(message) > 512 {
 			message = message[:512]
 		}
@@ -97,6 +102,12 @@ func (n *NetworkManager) executeDistributedJob(
 	)
 
 	if err != nil {
+
+		log.Printf(
+			"Distributed initial control failed: job=%s | %v",
+			job.ID, err,
+		)
+
 		return
 	}
 

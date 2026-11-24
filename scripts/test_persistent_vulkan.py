@@ -235,7 +235,7 @@ with connect() as db:
         if time.time() - row["last_seen"] > 20:
             continue
 
-        if node.get("version") != "0.6.0-dev":
+        if node.get("version") != "0.6.2-dev":
             continue
 
         if not caps.get("inference_execution"):
@@ -283,7 +283,7 @@ with connect() as db:
 
         workers.append(node)
 
-assert workers, "No eligible idle v0.6.0-dev workers"
+assert workers, "No eligible idle v0.6.2-dev workers"
 
 print("AI CLUSTER - PERSISTENT VULKAN INFERENCE TEST")
 print("Eligible workers:", len(workers))

@@ -94,6 +94,20 @@ func dispatchDistributedInference(
 		job.RuntimeID,
 	)
 
+	participantDistribution := masterRuntimeDistribution(
+		session.Plan.ParticipantRuntimeID,
+	)
+
+	if !protocol.DistributedRPCRuntimesCompatible(
+		distribution, participantDistribution,
+	) {
+		return nil, true, nil
+	}
+
+	if node.ID == job.TargetNodeID {
+		distribution = participantDistribution
+	}
+
 	if !protocol.RuntimeSupportsDistributedRPC(
 		distribution,
 	) ||
@@ -146,6 +160,7 @@ func dispatchDistributedInference(
 		// Virtual participant job. Both roles share
 		// the same persistent session identifier.
 		job.Type = protocol.JobRPCParticipant
+		job.RuntimeID = session.Plan.ParticipantRuntimeID
 		job.WorkerID = node.ID
 		job.TargetNodeID = session.Plan.Coordinator.NodeID
 
@@ -167,7 +182,7 @@ func dispatchDistributedInference(
 
 		if err != nil ||
 			!distributedInferenceNodeReady(
-				participant, distribution,
+				participant, participantDistribution,
 			) {
 
 			return nil, true, nil
