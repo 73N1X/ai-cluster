@@ -10,6 +10,8 @@ import (
 )
 
 func TestRuntimeJobLifecycle(t *testing.T) {
+	setupRuntimeTestCatalog(t)
+
 	setupJobTest(t)
 
 	ctx := context.Background()

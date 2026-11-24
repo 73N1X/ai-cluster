@@ -96,11 +96,15 @@ func provisionRuntime(
 	compute.DiskFreeBytes = free
 	compute.DiskTotalBytes = total
 
-	if err := checkRuntimeCompatibility(
+	if !runtimeHardwareCompatibleForWorker(
 		distribution,
 		&compute,
-	); err != nil {
-		return finish(err)
+	) {
+		return finish(
+			fmt.Errorf(
+				"runtime incompatible with hardware or driver",
+			),
+		)
 	}
 
 	directory, err := installRuntime(
@@ -142,6 +146,22 @@ func provisionRuntime(
 			fmt.Errorf("runtime CUDA probe unsuccessful"),
 		)
 	}
+
+	if err := persistRuntimeRegistry(
+		ctx,
+		dataDir,
+		data,
+		runtimeID,
+	); err != nil {
+		return finish(err)
+	}
+
+	setRuntimeHealth(runtimeHealthState{
+		ID:         distribution.ID,
+		Ready:      true,
+		Version:    distribution.Version,
+		MeasuredAt: time.Now().UTC(),
+	})
 
 	result.Ready = true
 	result.Devices = probe.Devices

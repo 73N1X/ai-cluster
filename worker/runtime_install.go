@@ -23,11 +23,13 @@ func installRuntime(
 		return "", err
 	}
 
-	if err := checkRuntimeCompatibility(
+	if !runtimeHardwareCompatibleForWorker(
 		distribution,
 		compute,
-	); err != nil {
-		return "", err
+	) {
+		return "", fmt.Errorf(
+			"runtime incompatible with hardware or driver",
+		)
 	}
 
 	select {

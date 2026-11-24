@@ -16,6 +16,16 @@ import (
 
 const maxArtifactBytes int64 = 2 * 1024 * 1024 * 1024
 
+const maxModelArtifactBytes int64 = 256 * 1024 * 1024 * 1024
+
+type artifactSpec struct {
+	Filename  string
+	SHA256    string
+	Size      int64
+	Extension string
+	MaxBytes  int64
+}
+
 const runtimeArtifactBase = "https://clusternode.prestapp.xyz/downloads/artifacts/sha256"
 
 var artifactDownloadGate = make(chan struct{}, 1)
@@ -115,9 +125,34 @@ func downloadArtifactFrom(
 	url string,
 	client *http.Client,
 ) (string, error) {
+	return downloadGenericArtifactFrom(
+		ctx,
+		artifactSpec{
+			Filename:  p.Filename,
+			SHA256:    p.SHA256,
+			Size:      p.Size,
+			Extension: ".zip",
+			MaxBytes:  maxArtifactBytes,
+		},
+		dir,
+		url,
+		client,
+	)
+}
+
+func downloadGenericArtifactFrom(
+	ctx context.Context,
+	p artifactSpec,
+	dir string,
+	url string,
+	client *http.Client,
+) (string, error) {
 	if !validArtifactHash(p.SHA256) ||
 		p.Size <= 0 ||
-		p.Size > maxArtifactBytes {
+		p.Size > p.MaxBytes ||
+		p.MaxBytes <= 0 ||
+		p.MaxBytes > maxModelArtifactBytes ||
+		(p.Extension != ".zip" && p.Extension != ".gguf") {
 		return "", fmt.Errorf("invalid artifact metadata")
 	}
 
@@ -135,7 +170,7 @@ func downloadArtifactFrom(
 		return "", err
 	}
 
-	target := filepath.Join(dir, p.SHA256+".zip")
+	target := filepath.Join(dir, p.SHA256+p.Extension)
 	partial := filepath.Join(dir, p.SHA256+".part")
 
 	if _, err := os.Lstat(target); err == nil {

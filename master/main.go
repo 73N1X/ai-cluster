@@ -2,6 +2,7 @@ package main
 
 import (
 	"ai-cluster/protocol"
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"io"
@@ -12,7 +13,7 @@ import (
 	"time"
 )
 
-const Version = "0.5.1-dev"
+const Version = "0.5.2-dev"
 const NodeTimeout = 20 * time.Second
 
 var (
@@ -203,6 +204,14 @@ func main() {
 		log.Fatal(err)
 	}
 
+	if err := initMasterRuntimeCatalog(); err != nil {
+		log.Fatal(err)
+	}
+
+	if err := initMasterModelCatalog(); err != nil {
+		log.Fatal(err)
+	}
+
 	mux := http.NewServeMux()
 
 	if err := initNetworkAPI(mux); err != nil {
@@ -249,6 +258,13 @@ func main() {
 	log.Printf("AI Cluster Master v%s", Version)
 	log.Printf("Listening on %s", bind)
 	log.Printf("Inference: DISABLED")
+
+	schedulerCtx, stopScheduler :=
+		context.WithCancel(context.Background())
+
+	defer stopScheduler()
+
+	go runProvisioningScheduler(schedulerCtx)
 
 	log.Fatal(server.ListenAndServe())
 }

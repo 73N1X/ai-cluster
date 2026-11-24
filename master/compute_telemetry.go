@@ -26,9 +26,6 @@ func validateComputeTelemetry(
 
 	compute := node.Compute
 
-	compute.RuntimeReady = false
-	compute.RuntimeVersion = ""
-
 	if compute.MeasuredAt.IsZero() ||
 		compute.MeasuredAt.After(
 			time.Now().UTC().Add(5*time.Minute),
@@ -55,6 +52,8 @@ func validateComputeTelemetry(
 
 	if !compute.CUDAInitialized {
 		compute.CUDADevices = nil
+		normalizeRuntimeTelemetry(node)
+		normalizeModelTelemetry(node)
 		return nil
 	}
 
@@ -101,6 +100,9 @@ func validateComputeTelemetry(
 			return fmt.Errorf("invalid CUDA memory capacity")
 		}
 	}
+
+	normalizeRuntimeTelemetry(node)
+	normalizeModelTelemetry(node)
 
 	return nil
 }

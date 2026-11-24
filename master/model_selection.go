@@ -1,0 +1,89 @@
+package main
+
+import (
+	"ai-cluster/protocol"
+	"os"
+	"time"
+)
+
+func automaticModelID() string {
+	return os.Getenv("CLUSTER_AUTO_MODEL")
+}
+
+func modelNodeReady(
+	node *protocol.Node,
+) bool {
+	if node == nil ||
+		time.Since(node.LastSeen) > NodeTimeout ||
+		node.Capabilities == nil ||
+		!node.Capabilities.ModelProvision ||
+		node.Network == nil ||
+		!node.Network.Connected ||
+		!validNetworkAddress(node.Network.Address) ||
+		node.Compute == nil {
+		return false
+	}
+
+	normalizeRuntimeTelemetry(node)
+
+	return node.Compute.RuntimeReady
+}
+
+func modelJobCompatible(
+	node *protocol.Node,
+	modelID string,
+	sequence uint64,
+) bool {
+	if masterModelCatalog == nil ||
+		masterModelCatalog.Sequence != sequence ||
+		!modelNodeReady(node) {
+		return false
+	}
+
+	model := masterModelDistribution(modelID)
+
+	if model == nil {
+		return false
+	}
+
+	compute := node.Compute
+
+	if compute.DiskTotalBytes == 0 ||
+		compute.DiskFreeBytes >
+			compute.DiskTotalBytes ||
+		compute.DiskFreeBytes <
+			uint64(model.RequiredDiskBytes) {
+		return false
+	}
+
+	runtime := masterRuntimeDistribution(
+		compute.RuntimeID,
+	)
+
+	if runtime == nil {
+		return false
+	}
+
+	// Initial conservative provisioning policy.
+	// Model weights should fit within one compatible GPU.
+	// Actual inference readiness requires a real load test.
+	for _, device := range compute.CUDADevices {
+
+		if device.ComputeMajor <
+			runtime.MinComputeMajor {
+			continue
+		}
+
+		if device.ComputeMajor >= 12 &&
+			runtime.CUDAToolkit < 12080 {
+			continue
+		}
+
+		if device.MemoryBytes >=
+			uint64(model.DownloadBytes) {
+			return true
+		}
+	}
+
+	return false
+}

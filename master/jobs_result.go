@@ -46,7 +46,7 @@ func submitJobResult(
 
 	switch result.Status {
 	case protocol.JobRunning:
-		if result.Throughput != nil || result.Runtime != nil || result.Error != "" {
+		if result.Throughput != nil || result.Runtime != nil || result.Model != nil || result.Error != "" {
 			apiError(w, 400, "invalid running state")
 			return
 		}
@@ -76,7 +76,7 @@ func submitJobResult(
 	job, err := scanJob(tx.QueryRowContext(ctx, `
         SELECT j.id, j.type, j.status, j.worker_id,
                j.target_node_id, j.created_at, j.expires_at,
- j.runtime_id, j.catalog_sequence
+ j.runtime_id, j.catalog_sequence, j.model_id
         FROM jobs j
         JOIN nodes n ON n.id = j.worker_id
         WHERE j.id = ?
@@ -97,13 +97,31 @@ func submitJobResult(
 	switch job.Type {
 
 	case protocol.JobBenchmark:
+
+		if result.Model != nil {
+			apiError(w, 400, "unexpected model result")
+			return
+		}
 		if result.Runtime != nil {
 			apiError(w, 400, "unexpected runtime result")
 			return
 		}
 
 	case protocol.JobRuntimeProvision:
+
+		if result.Model != nil {
+			apiError(w, 400, "unexpected model result")
+			return
+		}
 		if err := validateRuntimeJobResult(
+			job, &result,
+		); err != nil {
+			apiError(w, 400, err.Error())
+			return
+		}
+
+	case protocol.JobModelProvision:
+		if err := validateModelJobResult(
 			job, &result,
 		); err != nil {
 			apiError(w, 400, err.Error())

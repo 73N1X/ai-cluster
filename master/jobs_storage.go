@@ -21,7 +21,8 @@ func initJobStorage() error {
             expires_at INTEGER NOT NULL,
             result TEXT,
             finished_at INTEGER,
-            runtime_id TEXT NOT NULL DEFAULT '',
+            model_id TEXT NOT NULL DEFAULT '',
+runtime_id TEXT NOT NULL DEFAULT '',
             catalog_sequence INTEGER NOT NULL DEFAULT 0,
 
             FOREIGN KEY(worker_id) REFERENCES nodes(id),
@@ -78,6 +79,7 @@ func scanJob(row interface {
 		&expires,
 		&job.RuntimeID,
 		&job.CatalogSequence,
+		&job.ModelID,
 	)
 
 	if err != nil {
@@ -161,6 +163,10 @@ func migrateRuntimeJobColumns() error {
 		name      string
 		statement string
 	}{
+		{
+			"model_id",
+			"ALTER TABLE jobs ADD COLUMN model_id TEXT NOT NULL DEFAULT ''",
+		},
 		{
 			"runtime_id",
 			"ALTER TABLE jobs ADD COLUMN runtime_id TEXT NOT NULL DEFAULT ''",

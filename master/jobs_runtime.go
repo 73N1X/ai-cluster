@@ -8,51 +8,66 @@ import (
 	"time"
 )
 
-const authorizedRuntimeID = "llama-b12674-cuda13.5-win-amd64"
-
-const authorizedRuntimeCatalogSequence uint64 = 1
-
-const runtimeMinimumDriverAPI = 13050
-
-const runtimeMinimumDiskBytes uint64 = 2026232829
-
 const runtimeJobTimeout = 2 * time.Hour
 
-func runtimeNodeReady(node *protocol.Node) bool {
-	if node == nil ||
-		time.Since(node.LastSeen) > NodeTimeout ||
-		node.Capabilities == nil ||
-		!node.Capabilities.RuntimeProvision ||
-		node.Network == nil ||
-		!node.Network.Connected ||
-		!validNetworkAddress(node.Network.Address) ||
-		node.OS != "windows" ||
-		node.Arch != "amd64" {
+func runtimeNodeEligible(
+	node *protocol.Node,
+) bool {
+	return node != nil &&
+		time.Since(node.LastSeen) <= NodeTimeout &&
+		node.Capabilities != nil &&
+		node.Capabilities.RuntimeProvision &&
+		node.Network != nil &&
+		node.Network.Connected &&
+		validNetworkAddress(node.Network.Address)
+}
+
+func runtimeNodeReady(
+	node *protocol.Node,
+) bool {
+	if !runtimeNodeEligible(node) {
 		return false
 	}
 
-	compute := node.Compute
+	_, err := selectNodeRuntime(node)
 
-	if compute == nil ||
-		!compute.CUDAInitialized ||
-		compute.MeasuredAt.IsZero() ||
-		time.Since(compute.MeasuredAt) > 10*time.Minute ||
-		compute.MeasuredAt.After(
-			time.Now().Add(5*time.Minute),
-		) ||
-		compute.CUDADriverAPI < runtimeMinimumDriverAPI ||
-		compute.DiskFreeBytes < runtimeMinimumDiskBytes ||
-		compute.DiskFreeBytes > compute.DiskTotalBytes {
+	return err == nil
+}
+
+func runtimeJobCompatible(
+	node *protocol.Node,
+	runtimeID string,
+	sequence uint64,
+) bool {
+	if !runtimeNodeEligible(node) ||
+		masterRuntimeCatalog == nil ||
+		sequence != masterRuntimeCatalog.Sequence {
 		return false
 	}
 
-	for _, device := range compute.CUDADevices {
-		if device.ComputeMajor >= 8 {
-			return true
-		}
+	distribution := masterRuntimeDistribution(
+		runtimeID,
+	)
+
+	if distribution == nil ||
+		!protocol.RuntimeHardwareCompatible(
+			distribution,
+			node.Compute,
+			node.OS,
+			node.Arch,
+		) {
+		return false
 	}
 
-	return false
+	if node.Compute.RuntimeReady &&
+		node.Compute.RuntimeID == runtimeID {
+		return true
+	}
+
+	return protocol.RuntimeStorageCompatible(
+		distribution,
+		node.Compute,
+	)
 }
 
 func createRuntimeJob(
@@ -85,8 +100,20 @@ func createRuntimeJob(
 		return
 	}
 
-	if request.RuntimeID != authorizedRuntimeID ||
-		request.CatalogSequence != authorizedRuntimeCatalogSequence {
+	if masterRuntimeCatalog == nil {
+		apiError(w, 503, "runtime catalog unavailable")
+		return
+	}
+
+	if request.CatalogSequence !=
+		masterRuntimeCatalog.Sequence {
+		apiError(w, 400, "runtime catalog sequence mismatch")
+		return
+	}
+
+	// An empty runtime ID requests automatic selection.
+	if request.RuntimeID != "" &&
+		masterRuntimeDistribution(request.RuntimeID) == nil {
 		apiError(w, 400, "runtime not authorized")
 		return
 	}
@@ -111,8 +138,29 @@ func createRuntimeJob(
 		ctx, tx, request.WorkerID,
 	)
 
-	if err != nil || !runtimeNodeReady(worker) {
+	if err != nil ||
+		!runtimeNodeEligible(worker) {
 		apiError(w, 409, "worker not eligible for runtime")
+		return
+	}
+
+	if request.RuntimeID == "" {
+		selected, err := selectNodeRuntime(worker)
+
+		if err != nil {
+			apiError(w, 409, "no compatible runtime")
+			return
+		}
+
+		request.RuntimeID = selected.ID
+	}
+
+	if !runtimeJobCompatible(
+		worker,
+		request.RuntimeID,
+		request.CatalogSequence,
+	) {
+		apiError(w, 409, "runtime incompatible with worker")
 		return
 	}
 

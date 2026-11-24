@@ -30,6 +30,7 @@ func validRemoteJob(
 	case protocol.JobBenchmark:
 		return job.TargetNodeID != nodeID &&
 			job.RuntimeID == "" &&
+			job.ModelID == "" &&
 			job.CatalogSequence == 0 &&
 			workerHostname.MatchString(
 				"cluster-"+job.TargetNodeID,
@@ -38,9 +39,19 @@ func validRemoteJob(
 	case protocol.JobRuntimeProvision:
 		return job.TargetNodeID == nodeID &&
 			safeRuntimeFilename(job.RuntimeID) &&
+			job.ModelID == "" &&
 			job.CatalogSequence > 0 &&
 			job.ExpiresAt.Sub(job.CreatedAt) > 0 &&
 			job.ExpiresAt.Sub(job.CreatedAt) <= 2*time.Hour
+
+	case protocol.JobModelProvision:
+		return job.TargetNodeID == nodeID &&
+			job.RuntimeID == "" &&
+			modelIDPattern.MatchString(job.ModelID) &&
+			safeRuntimeFilename(job.ModelID) &&
+			job.CatalogSequence > 0 &&
+			job.ExpiresAt.Sub(job.CreatedAt) > 0 &&
+			job.ExpiresAt.Sub(job.CreatedAt) <= 12*time.Hour
 
 	default:
 		return false
@@ -177,7 +188,8 @@ func (n *NetworkManager) executeRemoteJob(
 	)
 	defer cancel()
 
-	if job.Type == protocol.JobRuntimeProvision {
+	if job.Type == protocol.JobRuntimeProvision ||
+		job.Type == protocol.JobModelProvision {
 		maintenanceGate.Lock()
 		defer maintenanceGate.Unlock()
 
@@ -200,6 +212,7 @@ func (n *NetworkManager) executeRemoteJob(
 			journal.Job.TargetNodeID != job.TargetNodeID ||
 			journal.Job.Type != job.Type ||
 			journal.Job.RuntimeID != job.RuntimeID ||
+			journal.Job.ModelID != job.ModelID ||
 			journal.Job.CatalogSequence != job.CatalogSequence ||
 			!journal.Job.CreatedAt.Equal(job.CreatedAt) ||
 			!journal.Job.ExpiresAt.Equal(job.ExpiresAt) {
@@ -277,6 +290,38 @@ func (n *NetworkManager) executeRemoteJob(
 		// is shutting down. Recovery can reuse the cache.
 		if ctx.Err() != nil {
 			log.Print("Runtime provisioning interrupted; journal retained")
+			return
+		}
+
+	} else if job.Type == protocol.JobModelProvision {
+
+		log.Printf(
+			"Model job running: %s | model=%s | sequence=%d | recovered=%t",
+			job.ID,
+			job.ModelID,
+			job.CatalogSequence,
+			recovered,
+		)
+
+		modelResult, err := provisionModel(
+			ctx,
+			job.ModelID,
+			job.CatalogSequence,
+			configDir,
+		)
+
+		result.Model = &modelResult
+
+		if err != nil {
+			result.Error = err.Error()
+		} else {
+			result.Status = protocol.JobCompleted
+		}
+
+		if ctx.Err() != nil {
+			log.Print(
+				"Model provisioning interrupted; journal retained",
+			)
 			return
 		}
 

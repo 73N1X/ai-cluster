@@ -77,8 +77,24 @@ func (h *hardwareCache) snapshot() (
 		)
 	}
 
-	compute.RuntimeReady = false
+	health := snapshotRuntimeHealth()
+
+	compute.RuntimeReady =
+		compute.CUDAInitialized && health.Ready
+
 	compute.RuntimeVersion = ""
+	compute.RuntimeID = ""
+	compute.RuntimeMeasuredAt = nil
+
+	if compute.RuntimeReady {
+		measured := health.MeasuredAt
+
+		compute.RuntimeVersion = health.Version
+		compute.RuntimeID = health.ID
+		compute.RuntimeMeasuredAt = &measured
+	}
+
+	compute.Models = snapshotModelHealth()
 
 	return gpus, &compute
 }
@@ -206,6 +222,22 @@ func startHardwareService(
 		30*time.Second,
 		func() {
 			cache.refreshDisk(dir)
+		},
+	)
+
+	go runHardwareLoop(
+		ctx,
+		5*time.Minute,
+		func() {
+			refreshRuntimeHealth(ctx, dir)
+		},
+	)
+
+	go runHardwareLoop(
+		ctx,
+		10*time.Minute,
+		func() {
+			refreshModelHealth(ctx, dir)
 		},
 	)
 

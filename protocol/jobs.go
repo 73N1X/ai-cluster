@@ -8,6 +8,7 @@ type JobStatus string
 const (
 	JobBenchmark        JobType = "benchmark_tcp"
 	JobRuntimeProvision JobType = "runtime_provision"
+	JobModelProvision   JobType = "model_provision"
 )
 
 const (
@@ -20,6 +21,7 @@ const (
 )
 
 type Job struct {
+	ModelID         string    `json:"model_id,omitempty"`
 	RuntimeID       string    `json:"runtime_id,omitempty"`
 	CatalogSequence uint64    `json:"catalog_sequence,omitempty"`
 	ID              string    `json:"id"`
@@ -33,6 +35,7 @@ type Job struct {
 }
 
 type JobResult struct {
+	Model      *ModelProvisionResult   `json:"model,omitempty"`
 	Runtime    *RuntimeProvisionResult `json:"runtime,omitempty"`
 	JobID      string                  `json:"job_id"`
 	Status     JobStatus               `json:"status"`

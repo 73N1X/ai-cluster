@@ -15,7 +15,8 @@ func dispatchJob(
 ) (*protocol.Job, error) {
 
 	if !benchmarkNodeReady(&node, true) &&
-		!runtimeNodeReady(&node) {
+		!runtimeNodeReady(&node) &&
+		!modelNodeReady(&node) {
 		return nil, nil
 	}
 
@@ -35,7 +36,7 @@ func dispatchJob(
 	job, err := scanJob(tx.QueryRowContext(ctx, `
         SELECT j.id, j.type, j.status, j.worker_id,
                j.target_node_id, j.created_at, j.expires_at,
- j.runtime_id, j.catalog_sequence
+ j.runtime_id, j.catalog_sequence, j.model_id
         FROM jobs j
         JOIN nodes n ON n.id = j.worker_id
         WHERE j.worker_id = ?
@@ -80,10 +81,24 @@ func dispatchJob(
 		}
 
 	case protocol.JobRuntimeProvision:
-		if !runtimeNodeReady(&node) ||
-			job.TargetNodeID != node.ID ||
-			job.RuntimeID != authorizedRuntimeID ||
-			job.CatalogSequence != authorizedRuntimeCatalogSequence ||
+		if job.TargetNodeID != node.ID ||
+			!runtimeJobCompatible(
+				&node,
+				job.RuntimeID,
+				job.CatalogSequence,
+			) ||
+			time.Until(job.ExpiresAt) < 2*time.Minute {
+			return nil, nil
+		}
+
+	case protocol.JobModelProvision:
+		if job.TargetNodeID != node.ID ||
+			job.RuntimeID != "" ||
+			!modelJobCompatible(
+				&node,
+				job.ModelID,
+				job.CatalogSequence,
+			) ||
 			time.Until(job.ExpiresAt) < 2*time.Minute {
 			return nil, nil
 		}
