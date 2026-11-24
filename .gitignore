@@ -1,0 +1,12 @@
+/toolchain/
+/bin/
+/data/
+/logs/
+/releases/
+/config/*
+*.bak
+*.exe
+*.db
+*.db-shm
+*.db-wal
+.env
