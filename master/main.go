@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-const Version = "0.1.0"
+const Version = "0.2.0"
 const NodeTimeout = 20 * time.Second
 
 var (
@@ -193,6 +193,12 @@ func main() {
 		bind = "127.0.0.1:8090"
 	}
 
+	if err := initStorage(); err != nil {
+		log.Fatal(err)
+	}
+
+	defer db.Close()
+
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
@@ -204,10 +210,12 @@ func main() {
 		})
 	})
 
-	mux.HandleFunc("POST /api/v1/nodes/register", auth(register))
-	mux.HandleFunc("POST /api/v1/nodes/heartbeat", auth(heartbeat))
-	mux.HandleFunc("GET /api/v1/nodes", auth(listNodes))
-	mux.HandleFunc("GET /api/v1/cluster/status", auth(clusterStatus))
+	mux.HandleFunc("POST /api/v1/admin/invitations", auth(createInvitation))
+	mux.HandleFunc("POST /api/v1/admin/nodes/revoke", auth(revokeNode))
+	mux.HandleFunc("POST /api/v1/nodes/enroll", enrollNode)
+	mux.HandleFunc("POST /api/v1/nodes/heartbeat", authenticatedHeartbeat)
+	mux.HandleFunc("GET /api/v1/nodes", auth(persistentListNodes))
+	mux.HandleFunc("GET /api/v1/cluster/status", auth(persistentClusterStatus))
 
 	server := &http.Server{
 		Addr:              bind,
