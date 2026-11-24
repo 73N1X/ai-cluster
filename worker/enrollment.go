@@ -62,6 +62,13 @@ func main() {
 	masterFlag := flag.String("master", defaultMaster, "Master origin")
 	invite := flag.Bool("invite", false, "Prompt for a one-time invitation")
 	local := flag.Bool("allow-local-http", false, "Allow HTTP only on loopback for testing")
+	flag.BoolVar(
+		&benchmarkEnabled,
+		"benchmark",
+		false,
+		"Run one private TCP benchmark per available Worker",
+	)
+
 	flag.Parse()
 	u, err := url.Parse(*masterFlag)
 	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/" && u.Path != "/dev" && u.Path != "/dev/") {

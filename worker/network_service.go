@@ -59,9 +59,21 @@ func runNetworkService(
 			}
 		}
 
+		benchmarkDone := make(chan struct{})
+
+		go func() {
+			defer close(benchmarkDone)
+			network.runBenchmarkServer(ctx)
+		}()
+
 		go network.runDiagnostics(ctx)
 
+		if benchmarkEnabled {
+			go network.runThroughputBenchmarks(ctx)
+		}
+
 		<-ctx.Done()
+		<-benchmarkDone
 
 		if err := network.Close(); err != nil {
 			log.Printf("Private network shutdown: %v", err)
