@@ -13,9 +13,13 @@ import (
 )
 
 type runtimeCatalogState struct {
+	Catalog json.RawMessage `json:"catalog,omitempty"`
+
 	Sequence uint64 `json:"sequence"`
 	SHA256   string `json:"sha256"`
 }
+
+const maxRuntimeCatalogStateBytes = maxRuntimeCatalogBytes + 4096
 
 var runtimeCatalogStateGate = make(chan struct{}, 1)
 
@@ -52,6 +56,7 @@ func acceptRuntimeCatalog(
 	digest := sha256.Sum256(payload)
 
 	next := runtimeCatalogState{
+		Catalog:  json.RawMessage(data),
 		Sequence: catalog.Sequence,
 		SHA256:   hex.EncodeToString(digest[:]),
 	}
@@ -88,7 +93,7 @@ func acceptRuntimeCatalog(
 
 	if err == nil {
 		raw, readErr := io.ReadAll(
-			io.LimitReader(file, 4097),
+			io.LimitReader(file, maxRuntimeCatalogStateBytes+1),
 		)
 
 		file.Close()
@@ -97,7 +102,7 @@ func acceptRuntimeCatalog(
 			return readErr
 		}
 
-		if len(raw) > 4096 {
+		if len(raw) > maxRuntimeCatalogStateBytes {
 			return fmt.Errorf(
 				"catalog state exceeds limit",
 			)
@@ -128,13 +133,26 @@ func acceptRuntimeCatalog(
 		}
 
 		if next.Sequence == current.Sequence {
+
 			if next.SHA256 != current.SHA256 {
 				return fmt.Errorf(
 					"conflicting runtime catalog sequence",
 				)
 			}
 
-			return nil
+			// Legacy states are upgraded atomically by
+			// adding the verified signed catalog.
+
+			if len(current.Catalog) > 0 {
+
+				if err := verifyRuntimeCatalogStateEnvelope(
+					&current,
+				); err != nil {
+					return err
+				}
+
+				return nil
+			}
 		}
 
 	} else if !os.IsNotExist(err) {

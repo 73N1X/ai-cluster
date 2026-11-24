@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-const Version = "0.5.8-dev"
+const Version = "0.5.13-dev"
 const NodeTimeout = 20 * time.Second
 
 var (
@@ -52,17 +52,21 @@ func decodeNode(w http.ResponseWriter, r *http.Request) (protocol.Node, bool) {
 	decoder.DisallowUnknownFields()
 
 	if err := decoder.Decode(&node); err != nil {
+		log.Printf("Node decode rejected: %v", err)
 		respond(w, 400, map[string]string{"error": "invalid JSON"})
 		return node, false
 	}
 
 	if decoder.Decode(new(any)) != io.EOF {
+		log.Print("Node decode rejected: trailing JSON content")
 		respond(w, 400, map[string]string{"error": "invalid JSON body"})
 		return node, false
 	}
 
 	if node.ID == "" || node.Hostname == "" ||
 		len(node.ID) > 128 || len(node.GPUs) > 32 {
+		log.Print("Node decode rejected: invalid node metadata")
+
 		respond(w, 400, map[string]string{"error": "invalid node"})
 		return node, false
 	}
@@ -70,6 +74,12 @@ func decodeNode(w http.ResponseWriter, r *http.Request) (protocol.Node, bool) {
 	for _, gpu := range node.GPUs {
 		if gpu.VRAMFreeMB > gpu.VRAMTotalMB ||
 			gpu.VRAMTotalMB > 1048576 {
+			log.Printf(
+				"Node decode rejected: GPU memory total=%d free=%d",
+				gpu.VRAMTotalMB,
+				gpu.VRAMFreeMB,
+			)
+
 			respond(w, 400, map[string]string{"error": "invalid GPU memory"})
 			return node, false
 		}
@@ -259,7 +269,11 @@ func main() {
 
 	log.Printf("AI Cluster Master v%s", Version)
 	log.Printf("Listening on %s", bind)
-	log.Printf("Inference: DISABLED")
+	log.Print("Local inference: DISABLED (control plane only)")
+	log.Printf(
+		"Remote inference jobs enabled: %t",
+		os.Getenv("CLUSTER_INFERENCE_JOBS") == "1",
+	)
 
 	schedulerCtx, stopScheduler :=
 		context.WithCancel(context.Background())

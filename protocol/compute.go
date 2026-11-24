@@ -3,6 +3,14 @@ package protocol
 import "time"
 
 type ComputeTelemetry struct {
+	RuntimeRecoveryPending bool `json:"runtime_recovery_pending,omitempty"`
+
+	PhysicalGPUMatches []VulkanPhysicalMatch `json:"physical_gpu_matches,omitempty"`
+
+	Runtimes []InstalledRuntimeTelemetry `json:"runtimes,omitempty"`
+
+	Vulkan *VulkanTelemetry `json:"vulkan,omitempty"`
+
 	Engines []InferenceEngineTelemetry `json:"engines,omitempty"`
 
 	Models []InstalledModelTelemetry `json:"models,omitempty"`
@@ -22,6 +30,12 @@ type ComputeTelemetry struct {
 }
 
 type CUDADevice struct {
+	LUID      string `json:"luid,omitempty"`
+	LUIDValid bool   `json:"luid_valid,omitempty"`
+	NodeMask  uint32 `json:"node_mask,omitempty"`
+
+	PCIBusID string `json:"pci_bus_id,omitempty"`
+
 	Index        int    `json:"index"`
 	UUID         string `json:"uuid"`
 	Name         string `json:"name"`

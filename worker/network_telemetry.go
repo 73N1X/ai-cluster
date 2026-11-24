@@ -142,6 +142,20 @@ func snapshotNetworkTelemetry() *protocol.NetworkTelemetry {
 
 func workerCapabilities() *protocol.WorkerCapabilities {
 	return &protocol.WorkerCapabilities{
+
+		NativeVulkanProbe: runtime.GOOS == "windows" &&
+			runtime.GOARCH == "amd64",
+
+		MultiRuntimeRegistry: runtime.GOOS == "windows" &&
+			runtime.GOARCH == "amd64" &&
+			!benchmarkEnabled &&
+			remoteExecutorReady.Load(),
+
+		MultiBackendInference: runtime.GOOS == "windows" &&
+			runtime.GOARCH == "amd64" &&
+			!benchmarkEnabled &&
+			remoteExecutorReady.Load(),
+
 		GPUSelection: runtime.GOOS == "windows" &&
 			runtime.GOARCH == "amd64" &&
 			!benchmarkEnabled &&

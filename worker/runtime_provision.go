@@ -75,7 +75,25 @@ func provisionRuntime(
 	}
 
 	// Fresh hardware measurements before provisioning.
-	compute := runIsolatedCUDAProbe(ctx)
+
+	var compute protocol.ComputeTelemetry
+
+	switch distribution.Backend {
+
+	case "CUDA":
+		compute = runIsolatedCUDAProbe(ctx)
+
+	case "Vulkan":
+		vulkan := runIsolatedVulkanProbe(ctx)
+
+		compute.MeasuredAt = time.Now().UTC()
+		compute.Vulkan = &vulkan
+
+	default:
+		return finish(fmt.Errorf(
+			"unsupported runtime backend",
+		))
+	}
 
 	if ctx.Err() != nil {
 		return finish(ctx.Err())
@@ -121,7 +139,8 @@ func provisionRuntime(
 	result.Installed = true
 
 	log.Printf(
-		"Running CUDA backend probe: %s",
+		"Running %s backend probe: %s",
+		distribution.Backend,
 		runtimeID,
 	)
 
@@ -143,7 +162,7 @@ func provisionRuntime(
 	if !probe.Ready ||
 		len(probe.Devices) == 0 {
 		return finish(
-			fmt.Errorf("runtime CUDA probe unsuccessful"),
+			fmt.Errorf("runtime %s probe unsuccessful", distribution.Backend),
 		)
 	}
 
@@ -156,18 +175,40 @@ func provisionRuntime(
 		return finish(err)
 	}
 
-	setRuntimeHealth(runtimeHealthState{
-		ID:         distribution.ID,
-		Ready:      true,
-		Version:    distribution.Version,
-		MeasuredAt: time.Now().UTC(),
-	})
+	measured := time.Now().UTC()
+
+	setInstalledRuntimeHealth(
+		protocol.InstalledRuntimeTelemetry{
+			ID:         distribution.ID,
+			Backend:    distribution.Backend,
+			Version:    distribution.Version,
+			Ready:      true,
+			MeasuredAt: measured,
+		},
+	)
+
+	registry, err := readRuntimeRegistry(dataDir)
+
+	if err != nil {
+		return finish(err)
+	}
+
+	if registry.RuntimeID == distribution.ID {
+
+		setRuntimeHealth(runtimeHealthState{
+			ID:         distribution.ID,
+			Ready:      true,
+			Version:    distribution.Version,
+			MeasuredAt: measured,
+		})
+	}
 
 	result.Ready = true
 	result.Devices = probe.Devices
 
 	log.Printf(
-		"Runtime CUDA backend ready: %s",
+		"Runtime %s backend ready: %s",
+		distribution.Backend,
 		runtimeID,
 	)
 

@@ -26,8 +26,6 @@ func normalizeInferenceEngineTelemetry(
 		node.Capabilities == nil ||
 		!node.Capabilities.InferenceExecution ||
 		!node.Capabilities.GPUSelection ||
-		!compute.CUDAInitialized ||
-		!compute.RuntimeReady ||
 		masterModelCatalog == nil {
 		return
 	}
@@ -74,9 +72,7 @@ func validInferenceEngineTelemetry(
 		return false
 	}
 
-	if engine.Backend != "CUDA" ||
-		!protocol.ValidInferenceGPUUUID(engine.GPUUUID) ||
-		engine.RuntimeID != compute.RuntimeID ||
+	if !protocol.ValidInferenceGPUUUID(engine.GPUUUID) ||
 		engine.CatalogSequence != masterModelCatalog.Sequence ||
 		engine.ReusedRequests > engine.CompletedRequests {
 		return false
@@ -86,6 +82,42 @@ func validInferenceEngineTelemetry(
 	model := masterModelDistribution(engine.ModelID)
 
 	if runtime == nil || model == nil {
+		return false
+	}
+
+	if runtime.Backend != engine.Backend {
+		return false
+	}
+
+	switch engine.Backend {
+
+	case "CUDA":
+
+		if !compute.CUDAInitialized ||
+			!compute.RuntimeReady ||
+			engine.RuntimeID != compute.RuntimeID {
+
+			return false
+		}
+
+	case "Vulkan":
+
+		if !node.Capabilities.MultiBackendInference {
+
+			return false
+		}
+
+		request := &protocol.InferenceRequest{
+			Backend:   "Vulkan",
+			RuntimeID: engine.RuntimeID,
+			GPUUUID:   engine.GPUUUID,
+		}
+
+		if !vulkanInferenceDeviceCompatible(node, request) {
+			return false
+		}
+
+	default:
 		return false
 	}
 
@@ -129,26 +161,41 @@ func validInferenceEngineTelemetry(
 
 	var capacity uint64
 
-	for _, device := range compute.CUDADevices {
+	switch engine.Backend {
 
-		if !strings.EqualFold(
-			device.UUID, engine.GPUUUID,
-		) {
-			continue
+	case "CUDA":
+
+		for _, device := range compute.CUDADevices {
+
+			if !strings.EqualFold(
+				device.UUID, engine.GPUUUID,
+			) {
+				continue
+			}
+
+			if device.ComputeMajor < runtime.MinComputeMajor ||
+				compute.CUDADriverAPI < runtime.MinCUDADriverAPI {
+				return false
+			}
+
+			if device.ComputeMajor >= 12 &&
+				runtime.CUDAToolkit < 12080 {
+				return false
+			}
+
+			capacity = device.MemoryBytes
+			break
 		}
 
-		if device.ComputeMajor < runtime.MinComputeMajor ||
-			compute.CUDADriverAPI < runtime.MinCUDADriverAPI {
-			return false
-		}
+	case "Vulkan":
 
-		if device.ComputeMajor >= 12 &&
-			runtime.CUDAToolkit < 12080 {
-			return false
-		}
+		for _, device := range compute.Vulkan.Devices {
 
-		capacity = device.MemoryBytes
-		break
+			if strings.EqualFold(device.UUID, engine.GPUUUID) {
+				capacity = device.DeviceLocalBytes
+				break
+			}
+		}
 	}
 
 	if capacity == 0 ||

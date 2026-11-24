@@ -4,10 +4,11 @@ import (
 	"ai-cluster/protocol"
 	"fmt"
 	"regexp"
+	"strconv"
 )
 
 var runtimeResultDevicePattern = regexp.MustCompile(
-	`^CUDA[0-9]+: [^\r\n]+$`,
+	`^(CUDA|Vulkan)([0-9]+): [^\r\n]+$`,
 )
 
 func validateRuntimeJobResult(
@@ -74,16 +75,47 @@ func validateRuntimeJobResult(
 		return fmt.Errorf("unexpected runtime devices")
 	}
 
+	expectedBackend := "CUDA"
+
+	distribution := masterRuntimeDistribution(job.RuntimeID)
+
+	if distribution != nil {
+		expectedBackend = distribution.Backend
+	}
+
+	if expectedBackend != "CUDA" &&
+		expectedBackend != "Vulkan" {
+
+		return fmt.Errorf("unsupported runtime backend")
+	}
+
 	seen := make(map[string]bool)
 
 	for _, device := range runtime.Devices {
+
+		match := runtimeResultDevicePattern.
+			FindStringSubmatch(device)
+
 		if len(device) > 256 ||
-			!runtimeResultDevicePattern.MatchString(device) ||
-			seen[device] {
+			len(match) != 3 ||
+			match[1] != expectedBackend {
+
 			return fmt.Errorf("invalid runtime device")
 		}
 
-		seen[device] = true
+		index, err := strconv.Atoi(match[2])
+
+		if err != nil || index < 0 || index >= 32 {
+			return fmt.Errorf("invalid runtime device index")
+		}
+
+		identity := fmt.Sprintf("%s%d", match[1], index)
+
+		if seen[identity] {
+			return fmt.Errorf("duplicate runtime device")
+		}
+
+		seen[identity] = true
 	}
 
 	switch result.Status {

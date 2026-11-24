@@ -26,6 +26,8 @@ func validateComputeTelemetry(
 
 	compute := node.Compute
 
+	normalizeVulkanTelemetry(node)
+
 	if compute.MeasuredAt.IsZero() ||
 		compute.MeasuredAt.After(
 			time.Now().UTC().Add(5*time.Minute),
@@ -52,6 +54,8 @@ func validateComputeTelemetry(
 
 	if !compute.CUDAInitialized {
 		compute.CUDADevices = nil
+		normalizePhysicalGPUIdentity(node)
+		normalizeInstalledRuntimeTelemetry(node)
 		normalizeRuntimeTelemetry(node)
 		normalizeModelTelemetry(node)
 		normalizeInferenceEngineTelemetry(node)
@@ -66,7 +70,14 @@ func validateComputeTelemetry(
 	indexes := make(map[int]bool)
 	uuids := make(map[string]bool)
 
-	for _, device := range compute.CUDADevices {
+	for i := range compute.CUDADevices {
+
+		normalizeCUDADeviceIdentity(
+			&compute.CUDADevices[i],
+		)
+
+		device := compute.CUDADevices[i]
+
 		if device.Index < 0 ||
 			device.Index >= 32 ||
 			indexes[device.Index] {
@@ -102,6 +113,8 @@ func validateComputeTelemetry(
 		}
 	}
 
+	normalizePhysicalGPUIdentity(node)
+	normalizeInstalledRuntimeTelemetry(node)
 	normalizeRuntimeTelemetry(node)
 	normalizeModelTelemetry(node)
 	normalizeInferenceEngineTelemetry(node)

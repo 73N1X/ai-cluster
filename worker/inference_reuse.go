@@ -24,6 +24,18 @@ func (m *inferenceEngineManager) canReuseLocked(
 		return false
 	}
 
+	if effectiveInferenceBackend(e.gpu.Backend) !=
+		effectiveInferenceBackend(request.Backend) {
+
+		return false
+	}
+
+	if request.RuntimeID != "" &&
+		request.RuntimeID != e.key.RuntimeID {
+
+		return false
+	}
+
 	key := inferenceEngineKey{
 		DataDir:         dataDir,
 		ModelID:         modelID,
@@ -41,11 +53,33 @@ func (m *inferenceEngineManager) canReuseLocked(
 		return false
 	}
 
-	runtimeHealth := snapshotRuntimeHealth()
+	if e.gpu.Backend == "Vulkan" {
 
-	if !runtimeHealth.Ready ||
-		runtimeHealth.ID != e.key.RuntimeID {
-		return false
+		ready := false
+
+		for _, installed := range snapshotInstalledRuntimeHealth() {
+
+			if installed.ID == e.key.RuntimeID &&
+				installed.Backend == "Vulkan" &&
+				installed.Ready {
+
+				ready = true
+				break
+			}
+		}
+
+		if !ready {
+			return false
+		}
+
+	} else {
+
+		runtimeHealth := snapshotRuntimeHealth()
+
+		if !runtimeHealth.Ready ||
+			runtimeHealth.ID != e.key.RuntimeID {
+			return false
+		}
 	}
 
 	modelReady := false
@@ -67,13 +101,31 @@ func (m *inferenceEngineManager) canReuseLocked(
 
 	// Verify current registry identity without hashing
 	// the entire installed model again.
-	distribution, _, err := loadRuntimeRegistry(
-		ctx, dataDir,
-	)
+	if e.gpu.Backend == "Vulkan" {
 
-	if err != nil ||
-		distribution.ID != e.key.RuntimeID {
-		return false
+		distribution, _, err := loadInstalledRuntimeRegistry(
+			ctx, dataDir, e.key.RuntimeID,
+		)
+
+		if err != nil ||
+			distribution.ID != e.key.RuntimeID ||
+			distribution.Backend != "Vulkan" {
+
+			return false
+		}
+
+	} else {
+
+		distribution, _, err := loadRuntimeRegistry(
+			ctx, dataDir,
+		)
+
+		if err != nil ||
+			distribution.ID != e.key.RuntimeID ||
+			distribution.Backend != "CUDA" {
+
+			return false
+		}
 	}
 
 	_, installedSequence, err := loadModelRegistry(
@@ -84,26 +136,50 @@ func (m *inferenceEngineManager) canReuseLocked(
 		return false
 	}
 
-	compute := runIsolatedCUDAProbe(ctx)
+	switch effectiveInferenceBackend(e.gpu.Backend) {
 
-	if !compute.CUDAInitialized ||
-		compute.CUDADriverAPI != e.gpu.DriverAPI {
-		return false
-	}
+	case "CUDA":
 
-	found := false
+		compute := runIsolatedCUDAProbe(ctx)
 
-	for _, device := range compute.CUDADevices {
-		if strings.EqualFold(
-			device.UUID, e.gpu.UUID,
-		) && device.MemoryBytes == e.gpu.TotalBytes {
-
-			found = true
-			break
+		if !compute.CUDAInitialized ||
+			compute.CUDADriverAPI != e.gpu.DriverAPI {
+			return false
 		}
-	}
 
-	if !found {
+		found := false
+
+		for _, device := range compute.CUDADevices {
+			if strings.EqualFold(
+				device.UUID, e.gpu.UUID,
+			) && device.MemoryBytes == e.gpu.TotalBytes {
+
+				found = true
+				break
+			}
+		}
+
+		if !found {
+			return false
+		}
+
+	case "Vulkan":
+
+		telemetry := runIsolatedVulkanProbe(ctx)
+
+		if !validResidentVulkanIdentity(&e.gpu, &telemetry) {
+			return false
+		}
+
+		pressure, measured := inferenceVulkanMemoryPressure(
+			&e.gpu, &telemetry,
+		)
+
+		if !measured || pressure {
+			return false
+		}
+
+	default:
 		return false
 	}
 

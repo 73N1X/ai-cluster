@@ -65,16 +65,42 @@ func (m *inferenceEngineManager) checkMemoryPressure(
 
 	engine := m.engine
 	generation := m.generation
-	uuid := engine.gpu.UUID
+	gpu := engine.gpu
+	uuid := gpu.UUID
 
 	m.mu.Unlock()
 
 	// Hardware detection must not hold the engine lock.
-	gpus := detectGPUs()
+	var pressure, measured bool
 
-	pressure, measured := inferenceMemoryPressure(
-		uuid, gpus,
-	)
+	switch effectiveInferenceBackend(gpu.Backend) {
+
+	case "CUDA":
+
+		pressure, measured = inferenceMemoryPressure(
+			uuid, detectGPUs(),
+		)
+
+	case "Vulkan":
+
+		telemetry := runIsolatedVulkanProbe(ctx)
+
+		if !validResidentVulkanIdentity(&gpu, &telemetry) {
+
+			// Retire idle engines when physical identity
+			// can no longer be verified.
+			pressure, measured = true, true
+
+		} else {
+
+			pressure, measured = inferenceVulkanMemoryPressure(
+				&gpu, &telemetry,
+			)
+		}
+
+	default:
+		pressure, measured = true, true
+	}
 
 	if ctx.Err() != nil || !measured || !pressure {
 		return

@@ -16,8 +16,9 @@ var inferenceCUDAAllocationPattern = regexp.MustCompile(
 	`(?i)CUDA0\s+model buffer size\s*=\s*([0-9]+(?:\.[0-9]+)?)\s*MiB`,
 )
 
-func verifyInferenceOffload(
+func verifyBackendInferenceOffload(
 	output *inferenceOutputBuffer,
+	backend string,
 ) error {
 
 	text, _ := output.Snapshot()
@@ -53,33 +54,29 @@ func verifyInferenceOffload(
 		)
 	}
 
-	allocation := inferenceCUDAAllocationPattern.
-		FindStringSubmatch(text)
-
-	if len(allocation) != 2 {
-		return fmt.Errorf(
-			"CUDA model allocation not confirmed",
-		)
-	}
-
-	memory, err := strconv.ParseFloat(
-		allocation[1],
-		64,
+	_, err = measureBackendModelBuffer(
+		output,
+		backend,
 	)
 
-	if err != nil || memory <= 0 {
-		return fmt.Errorf(
-			"invalid CUDA model allocation",
-		)
-	}
-
-	return nil
+	return err
 }
 
-func waitInferenceOffload(
+func verifyInferenceOffload(
+	output *inferenceOutputBuffer,
+) error {
+
+	return verifyBackendInferenceOffload(
+		output,
+		"CUDA",
+	)
+}
+
+func waitBackendInferenceOffload(
 	ctx context.Context,
 	output *inferenceOutputBuffer,
 	processDone <-chan struct{},
+	backend string,
 ) error {
 
 	ctx, cancel := context.WithTimeout(
@@ -102,7 +99,7 @@ func waitInferenceOffload(
 		default:
 		}
 
-		err := verifyInferenceOffload(output)
+		err := verifyBackendInferenceOffload(output, backend)
 
 		if err == nil {
 			return nil
@@ -125,4 +122,18 @@ func waitInferenceOffload(
 		case <-ticker.C:
 		}
 	}
+}
+
+func waitInferenceOffload(
+	ctx context.Context,
+	output *inferenceOutputBuffer,
+	processDone <-chan struct{},
+) error {
+
+	return waitBackendInferenceOffload(
+		ctx,
+		output,
+		processDone,
+		"CUDA",
+	)
 }

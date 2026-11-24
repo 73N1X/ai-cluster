@@ -15,6 +15,22 @@ const cudaProbeArgument = "--internal-cuda-probe"
 const computeProbeTimeout = 15 * time.Second
 
 func handleComputeProbeMode() bool {
+
+	if len(os.Args) == 2 &&
+		os.Args[1] == vulkanProbeArgument {
+
+		result := probeVulkan()
+
+		result.MeasuredAt = time.Now().UTC()
+
+		if err := json.NewEncoder(os.Stdout).Encode(result); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+
+		return true
+	}
+
 	if len(os.Args) != 2 ||
 		os.Args[1] != cudaProbeArgument {
 		return false

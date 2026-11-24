@@ -11,46 +11,72 @@ func RuntimeHardwareCompatible(
 	operatingSystem string,
 	architecture string,
 ) bool {
+
 	if distribution == nil ||
 		compute == nil ||
 		distribution.OS != operatingSystem ||
-		distribution.Arch != architecture ||
-		distribution.Backend != "CUDA" ||
-		!compute.CUDAInitialized {
+		distribution.Arch != architecture {
+
 		return false
 	}
 
 	now := time.Now()
 
-	if compute.MeasuredAt.IsZero() ||
-		now.Sub(compute.MeasuredAt) > 10*time.Minute ||
-		compute.MeasuredAt.After(
-			now.Add(5*time.Minute),
-		) {
-		return false
-	}
+	switch distribution.Backend {
 
-	if compute.CUDADriverAPI <
-		distribution.MinCUDADriverAPI {
-		return false
-	}
+	case "CUDA":
 
-	for _, device := range compute.CUDADevices {
+		if !compute.CUDAInitialized ||
+			compute.MeasuredAt.IsZero() ||
+			now.Sub(compute.MeasuredAt) > 10*time.Minute ||
+			compute.MeasuredAt.After(now.Add(5*time.Minute)) ||
+			compute.CUDADriverAPI < distribution.MinCUDADriverAPI {
 
-		if device.ComputeMajor <
-			distribution.MinComputeMajor {
-			continue
+			return false
 		}
 
-		// Conservative policy:
-		// Blackwell and newer architectures are
-		// not assigned pre-CUDA 12.8 distributions.
-		if device.ComputeMajor >= 12 &&
-			distribution.CUDAToolkit < 12080 {
-			continue
+		for _, device := range compute.CUDADevices {
+
+			if device.ComputeMajor < distribution.MinComputeMajor {
+				continue
+			}
+
+			if device.ComputeMajor >= 12 &&
+				distribution.CUDAToolkit < 12080 {
+
+				continue
+			}
+
+			return true
 		}
 
-		return true
+	case "Vulkan":
+
+		vulkan := compute.Vulkan
+
+		if vulkan == nil ||
+			!vulkan.Initialized ||
+			vulkan.MeasuredAt.IsZero() ||
+			now.Sub(vulkan.MeasuredAt) > 10*time.Minute ||
+			vulkan.MeasuredAt.After(now.Add(5*time.Minute)) ||
+			distribution.MinVulkanAPIVersion < VulkanAPIVersion12 ||
+			vulkan.InstanceAPIVersion>>29 != 0 ||
+			vulkan.InstanceAPIVersion < distribution.MinVulkanAPIVersion {
+
+			return false
+		}
+
+		for _, device := range vulkan.Devices {
+
+			if device.APIVersion>>29 != 0 ||
+				device.APIVersion < distribution.MinVulkanAPIVersion ||
+				!device.HardwareCandidate() {
+
+				continue
+			}
+
+			return true
+		}
 	}
 
 	return false
@@ -115,12 +141,12 @@ func SelectRuntime(
 		}
 
 		if selected == nil ||
-			candidate.CUDAToolkit >
-				selected.CUDAToolkit ||
-			(candidate.CUDAToolkit ==
-				selected.CUDAToolkit &&
-				candidate.DownloadBytes <
-					selected.DownloadBytes) {
+			runtimeBackendPriority(candidate.Backend) >
+				runtimeBackendPriority(selected.Backend) ||
+			(candidate.Backend == selected.Backend &&
+				(candidate.CUDAToolkit > selected.CUDAToolkit ||
+					(candidate.CUDAToolkit == selected.CUDAToolkit &&
+						candidate.DownloadBytes < selected.DownloadBytes))) {
 
 			selected = candidate
 		}
@@ -133,4 +159,15 @@ func SelectRuntime(
 	}
 
 	return selected, nil
+}
+
+func runtimeBackendPriority(backend string) int {
+	switch backend {
+	case "CUDA":
+		return 2
+	case "Vulkan":
+		return 1
+	default:
+		return 0
+	}
 }

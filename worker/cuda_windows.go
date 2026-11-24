@@ -172,19 +172,30 @@ func probeCUDA() protocol.ComputeTelemetry {
 			deviceUUID[10:16],
 		)
 
+		detected := protocol.CUDADevice{
+			Index: int(i),
+			UUID:  id,
+
+			Name: strings.TrimRight(
+				string(deviceName[:]), "\x00",
+			),
+
+			ComputeMajor: int(major),
+			ComputeMinor: int(minor),
+			MemoryBytes:  total,
+		}
+
+		populateCUDAPhysicalIdentity(
+			dll,
+			uintptr(device),
+			&detected,
+		)
+
 		result.CUDADevices = append(
 			result.CUDADevices,
-			protocol.CUDADevice{
-				Index: int(i),
-				UUID:  id,
-				Name: strings.TrimRight(
-					string(deviceName[:]), "\x00",
-				),
-				ComputeMajor: int(major),
-				ComputeMinor: int(minor),
-				MemoryBytes:  total,
-			},
+			detected,
 		)
+
 	}
 
 	result.CUDAInitialized = true

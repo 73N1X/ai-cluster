@@ -11,6 +11,9 @@ const (
 )
 
 type InferenceRequest struct {
+	RuntimeID string `json:"runtime_id,omitempty"`
+	Backend   string `json:"backend,omitempty"`
+
 	BenchmarkProfile   string `json:"benchmark_profile,omitempty"`
 	BenchmarkRuntimeID string `json:"benchmark_runtime_id,omitempty"`
 	BenchmarkDriverAPI int    `json:"benchmark_driver_api,omitempty"`
@@ -26,6 +29,16 @@ type InferenceRequest struct {
 }
 
 type InferenceResult struct {
+	Backend string `json:"backend,omitempty"`
+
+	VulkanAPIVersion    uint32 `json:"vulkan_api_version,omitempty"`
+	VulkanDriverVersion uint32 `json:"vulkan_driver_version,omitempty"`
+	VulkanDriverUUID    string `json:"vulkan_driver_uuid,omitempty"`
+
+	VulkanModelBufferBytes   uint64 `json:"vulkan_model_buffer_bytes,omitempty"`
+	VulkanKVBufferBytes      uint64 `json:"vulkan_kv_buffer_bytes,omitempty"`
+	VulkanComputeBufferBytes uint64 `json:"vulkan_compute_buffer_bytes,omitempty"`
+
 	EngineReused bool  `json:"engine_reused,omitempty"`
 	EngineAgeMS  int64 `json:"engine_age_ms,omitempty"`
 

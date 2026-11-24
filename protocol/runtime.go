@@ -10,6 +10,8 @@ type RuntimeCatalog struct {
 }
 
 type RuntimeDistribution struct {
+	MinVulkanAPIVersion uint32 `json:"min_vulkan_api_version,omitempty"`
+
 	ID      string `json:"id"`
 	Engine  string `json:"engine"`
 	Version string `json:"version"`

@@ -13,6 +13,14 @@ func automaticModelID() string {
 func modelNodeReady(
 	node *protocol.Node,
 ) bool {
+
+	if node != nil &&
+		node.Compute != nil &&
+		node.Compute.RuntimeRecoveryPending {
+
+		return false
+	}
+
 	if node == nil ||
 		time.Since(node.LastSeen) > NodeTimeout ||
 		node.Capabilities == nil ||
@@ -61,6 +69,37 @@ func modelJobCompatible(
 	)
 
 	if runtime == nil {
+		return false
+	}
+
+	if runtime.Backend == "Vulkan" {
+
+		if !node.Capabilities.NativeVulkanProbe ||
+			!node.Capabilities.MultiRuntimeRegistry ||
+			compute.Vulkan == nil ||
+			!compute.Vulkan.Initialized {
+
+			return false
+		}
+
+		for _, device := range compute.Vulkan.Devices {
+
+			if !device.HardwareCandidate() ||
+				!validVulkanDeviceTelemetry(&device) ||
+				device.APIVersion < runtime.MinVulkanAPIVersion {
+
+				continue
+			}
+
+			if device.DeviceLocalBytes >= uint64(model.DownloadBytes) {
+				return true
+			}
+		}
+
+		return false
+	}
+
+	if runtime.Backend != "CUDA" {
 		return false
 	}
 

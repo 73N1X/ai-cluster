@@ -26,6 +26,26 @@ func resolveInferenceResources(
 	sequence uint64,
 ) (*inferenceResources, error) {
 
+	return resolveRequestedInferenceResources(
+		ctx,
+		dataDir,
+		modelID,
+		sequence,
+		"",
+		"",
+	)
+}
+
+func resolveRequestedInferenceResources(
+	ctx context.Context,
+	dataDir string,
+	modelID string,
+	sequence uint64,
+	runtimeID string,
+	backend string,
+
+) (*inferenceResources, error) {
+
 	if runtime.GOOS != "windows" ||
 		runtime.GOARCH != "amd64" {
 		return nil, fmt.Errorf(
@@ -40,12 +60,28 @@ func resolveInferenceResources(
 	}
 
 	distribution, runtimeDir, err :=
-		loadRuntimeRegistry(ctx, dataDir)
+		loadInstalledRuntimeRegistry(ctx, dataDir, runtimeID)
 
 	if err != nil {
 		return nil, fmt.Errorf(
 			"runtime registry unavailable: %w",
 			err,
+		)
+	}
+
+	expectedBackend := effectiveInferenceBackend(backend)
+
+	if distribution.Backend != expectedBackend {
+		return nil, fmt.Errorf(
+			"requested runtime backend mismatch",
+		)
+	}
+
+	if runtimeID != "" &&
+		distribution.ID != runtimeID {
+
+		return nil, fmt.Errorf(
+			"requested runtime identity mismatch",
 		)
 	}
 

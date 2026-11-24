@@ -9,6 +9,10 @@ func inferenceJobsEnabled() bool {
 	return os.Getenv("CLUSTER_INFERENCE_JOBS") == "1"
 }
 
+func vulkanInferenceJobsEnabled() bool {
+	return os.Getenv("CLUSTER_VULKAN_INFERENCE_JOBS") == "1"
+}
+
 func inferenceNodeReady(
 	node *protocol.Node,
 ) bool {
@@ -42,13 +46,40 @@ func inferenceJobCompatible(
 		return false
 	}
 
+	switch job.Inference.Backend {
+
+	case "":
+		// Existing CUDA execution path.
+
+	case "Vulkan":
+
+		if !vulkanInferenceJobsEnabled() {
+			return false
+		}
+
+	default:
+		return false
+	}
+
 	if masterModelCatalog == nil ||
 		job.CatalogSequence == 0 ||
 		job.CatalogSequence != masterModelCatalog.Sequence {
 		return false
 	}
 
-	if !inferenceDeviceCompatible(node, job.Inference) {
+	if job.Inference.Backend == "Vulkan" {
+
+		if !vulkanInferenceDeviceCompatible(
+			node,
+			job.Inference,
+		) {
+			return false
+		}
+
+	} else if !inferenceDeviceCompatible(
+		node,
+		job.Inference,
+	) {
 		return false
 	}
 

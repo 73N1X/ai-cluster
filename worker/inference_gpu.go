@@ -4,12 +4,24 @@ import (
 	"ai-cluster/protocol"
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 )
 
 const inferenceMiB uint64 = 1024 * 1024
 
 type inferenceGPUSelection struct {
+	PCIBusID string
+
+	LUID      string
+	LUIDValid bool
+	NodeMask  uint32
+
+	Backend string
+
+	VulkanDriverVersion uint32
+	VulkanDriverUUID    string
+
 	DriverAPI int
 
 	Index int
@@ -141,6 +153,7 @@ func selectRequestedInferenceGPU(
 			}
 
 			candidate := &inferenceGPUSelection{
+				Backend:   "CUDA",
 				DriverAPI: compute.CUDADriverAPI,
 
 				Index: device.Index,
@@ -181,6 +194,36 @@ func acquireInferenceGPU(
 		return nil, err
 	}
 
+	if resources == nil || resources.Runtime == nil {
+		return nil, fmt.Errorf("runtime unavailable")
+	}
+
+	switch resources.Runtime.Backend {
+
+	case "Vulkan":
+
+		telemetry := runIsolatedVulkanProbe(ctx)
+
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+
+		return selectVulkanInferenceGPU(
+			resources,
+			&telemetry,
+			contextTokens,
+			requestedUUID,
+		)
+
+	case "CUDA":
+		// Existing CUDA acquisition continues below.
+
+	default:
+		return nil, fmt.Errorf(
+			"unsupported inference backend",
+		)
+	}
+
 	compute := runIsolatedCUDAProbe(ctx)
 
 	if err := ctx.Err(); err != nil {
@@ -209,6 +252,15 @@ func inferenceProcessEnvironment(
 	environment := runtimeProbeEnvironment(
 		directory,
 	)
+
+	if gpu.Backend == "Vulkan" {
+
+		return append(
+			environment,
+			"GGML_VK_VISIBLE_DEVICES="+
+				strconv.Itoa(gpu.Index),
+		)
+	}
 
 	environment = append(
 		environment,

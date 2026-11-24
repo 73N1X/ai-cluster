@@ -13,6 +13,14 @@ const runtimeJobTimeout = 2 * time.Hour
 func runtimeNodeEligible(
 	node *protocol.Node,
 ) bool {
+
+	if node != nil &&
+		node.Compute != nil &&
+		node.Compute.RuntimeRecoveryPending {
+
+		return false
+	}
+
 	return node != nil &&
 		time.Since(node.LastSeen) <= NodeTimeout &&
 		node.Capabilities != nil &&
@@ -48,6 +56,20 @@ func runtimeJobCompatible(
 	distribution := masterRuntimeDistribution(
 		runtimeID,
 	)
+
+	if !workerSupportsRuntimeCatalog(
+		node,
+		masterRuntimeCatalog,
+	) {
+		return false
+	}
+
+	if !workerSupportsRuntimeBackend(
+		node,
+		distribution,
+	) {
+		return false
+	}
 
 	if distribution == nil ||
 		!protocol.RuntimeHardwareCompatible(

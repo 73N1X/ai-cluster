@@ -11,6 +11,8 @@ import (
 )
 
 type hardwareCache struct {
+	vulkan *protocol.VulkanTelemetry
+
 	mu sync.RWMutex
 
 	gpus          []protocol.GPU
@@ -77,10 +79,28 @@ func (h *hardwareCache) snapshot() (
 		)
 	}
 
+	if h.vulkan != nil {
+
+		vulkan := *h.vulkan
+
+		vulkan.Devices = append(
+			[]protocol.VulkanDevice(nil),
+			h.vulkan.Devices...,
+		)
+
+		if time.Since(vulkan.MeasuredAt) > 10*time.Minute {
+			vulkan.Initialized = false
+			vulkan.Devices = nil
+			vulkan.Error = "Vulkan telemetry expired"
+		}
+
+		compute.Vulkan = &vulkan
+	}
+
 	health := snapshotRuntimeHealth()
 
 	compute.RuntimeReady =
-		compute.CUDAInitialized && health.Ready
+		health.Ready
 
 	compute.RuntimeVersion = ""
 	compute.RuntimeID = ""
@@ -93,6 +113,10 @@ func (h *hardwareCache) snapshot() (
 		compute.RuntimeID = health.ID
 		compute.RuntimeMeasuredAt = &measured
 	}
+
+	compute.RuntimeRecoveryPending = !runtimeRecoveryComplete.Load()
+
+	compute.Runtimes = snapshotInstalledRuntimeHealth()
 
 	compute.Models = snapshotModelHealth()
 
@@ -155,6 +179,44 @@ func (h *hardwareCache) refreshCUDA(
 	}
 }
 
+func (h *hardwareCache) refreshVulkan(ctx context.Context) {
+
+	result := runIsolatedVulkanProbe(ctx)
+
+	if ctx.Err() != nil {
+		return
+	}
+
+	h.mu.Lock()
+	h.vulkan = &result
+	h.mu.Unlock()
+
+	if !result.Initialized {
+		log.Printf("Vulkan probe: %s", result.Error)
+		return
+	}
+
+	log.Printf(
+		"Vulkan initialized | API: %d | Devices: %d",
+		result.InstanceAPIVersion,
+		len(result.Devices),
+	)
+
+	for _, device := range result.Devices {
+
+		log.Printf(
+			"Vulkan device %d: %s | UUID: %s | Vendor: 0x%04x | Memory: %d MiB | Budget available: %d MiB | Candidate: %t",
+			device.Index,
+			device.Name,
+			device.UUID,
+			device.VendorID,
+			device.DeviceLocalBytes/1048576,
+			device.AvailableBudgetBytes/1048576,
+			device.HardwareCandidate(),
+		)
+	}
+}
+
 func (h *hardwareCache) refreshDisk(dir string) {
 	models := filepath.Join(dir, "models")
 
@@ -204,6 +266,14 @@ func startHardwareService(
 	dir string,
 ) *hardwareCache {
 	cache := &hardwareCache{}
+
+	go runHardwareLoop(
+		ctx,
+		5*time.Minute,
+		func() {
+			cache.refreshVulkan(ctx)
+		},
+	)
 
 	go runHardwareLoop(
 		ctx,

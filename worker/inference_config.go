@@ -54,8 +54,27 @@ func buildInferenceServerArgs(
 	if config.GPUDevice < 0 ||
 		config.GPUDevice >= 32 {
 		return nil, fmt.Errorf(
-			"invalid CUDA device",
+			"invalid inference device",
 		)
+	}
+
+	backend := "CUDA"
+
+	if resources.Runtime != nil {
+
+		switch resources.Runtime.Backend {
+
+		case "CUDA", "":
+			backend = "CUDA"
+
+		case "Vulkan":
+			backend = "Vulkan"
+
+		default:
+			return nil, fmt.Errorf(
+				"unsupported inference backend",
+			)
+		}
 	}
 
 	return []string{
@@ -74,7 +93,7 @@ func buildInferenceServerArgs(
 		"--parallel", "1",
 
 		"--device",
-		fmt.Sprintf("CUDA%d", config.GPUDevice),
+		fmt.Sprintf("%s%d", backend, config.GPUDevice),
 
 		"--n-gpu-layers", "999",
 		"--fit", "off",

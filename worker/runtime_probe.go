@@ -81,6 +81,52 @@ func parseRuntimeCUDADevices(
 	return devices
 }
 
+var runtimeVulkanDevicePattern = regexp.MustCompile(
+	`(?m)^[ \t]*(Vulkan[0-9]+):[ \t]+([^\r\n]+)`,
+)
+
+func parseRuntimeVulkanDevices(output string) []string {
+
+	matches := runtimeVulkanDevicePattern.
+		FindAllStringSubmatch(output, -1)
+
+	devices := make([]string, 0)
+	seen := make(map[string]bool)
+
+	for _, match := range matches {
+
+		if seen[match[1]] {
+			continue
+		}
+
+		seen[match[1]] = true
+
+		devices = append(
+			devices,
+			match[1]+": "+strings.TrimSpace(match[2]),
+		)
+	}
+
+	return devices
+}
+
+func parseRuntimeBackendDevices(
+	backend string,
+	output string,
+) []string {
+
+	switch backend {
+	case "CUDA":
+		return parseRuntimeCUDADevices(output)
+
+	case "Vulkan":
+		return parseRuntimeVulkanDevices(output)
+
+	default:
+		return nil
+	}
+}
+
 func runtimeProbeEnvironment(
 	directory string,
 ) []string {
@@ -212,13 +258,15 @@ func probeInstalledRuntime(
 		)
 	}
 
-	result.Devices = parseRuntimeCUDADevices(
+	result.Devices = parseRuntimeBackendDevices(
+		distribution.Backend,
 		result.Output,
 	)
 
 	if len(result.Devices) == 0 {
 		return result, fmt.Errorf(
-			"llama.cpp detected no CUDA devices",
+			"llama.cpp detected no %s devices",
+			distribution.Backend,
 		)
 	}
 

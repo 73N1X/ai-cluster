@@ -37,7 +37,7 @@ func publishInferenceEngineState(
 	snapshot := &protocol.InferenceEngineTelemetry{
 		State: state,
 
-		Backend: "CUDA",
+		Backend: effectiveInferenceBackend(engine.gpu.Backend),
 
 		GPUUUID:   engine.key.GPUUUID,
 		RuntimeID: engine.key.RuntimeID,

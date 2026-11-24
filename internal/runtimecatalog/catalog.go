@@ -192,17 +192,33 @@ func ValidateDistribution(
 		r.Engine != "llama.cpp" ||
 		r.OS != "windows" ||
 		r.Arch != "amd64" ||
-		r.Backend != "CUDA" {
+		(r.Backend != "CUDA" && r.Backend != "Vulkan") {
 		return fmt.Errorf("unsupported runtime distribution")
 	}
 
-	if r.CUDAToolkit < 12000 ||
-		r.CUDAToolkit > 20000 ||
-		r.MinCUDADriverAPI < 12000 ||
-		r.MinCUDADriverAPI > 20000 ||
-		r.MinComputeMajor < 1 ||
-		r.MinComputeMajor > 99 {
-		return fmt.Errorf("invalid CUDA requirements")
+	switch r.Backend {
+
+	case "CUDA":
+		if r.CUDAToolkit < 12000 ||
+			r.CUDAToolkit > 20000 ||
+			r.MinCUDADriverAPI < 12000 ||
+			r.MinCUDADriverAPI > 20000 ||
+			r.MinComputeMajor < 1 ||
+			r.MinComputeMajor > 99 ||
+			r.MinVulkanAPIVersion != 0 {
+
+			return fmt.Errorf("invalid CUDA requirements")
+		}
+
+	case "Vulkan":
+		if r.MinVulkanAPIVersion < protocol.VulkanAPIVersion12 ||
+			r.MinVulkanAPIVersion>>29 != 0 ||
+			r.CUDAToolkit != 0 ||
+			r.MinCUDADriverAPI != 0 ||
+			r.MinComputeMajor != 0 {
+
+			return fmt.Errorf("invalid Vulkan requirements")
+		}
 	}
 
 	if len(r.Packages) == 0 ||
@@ -296,13 +312,29 @@ func ValidateDistribution(
 		"llama.dll",
 		"ggml.dll",
 		"ggml-base.dll",
-		"ggml-cuda.dll",
 	} {
 		file, exists := files[name]
 
 		if !exists || file.Size == 0 {
 			return fmt.Errorf("missing required runtime library")
 		}
+	}
+
+	if r.Backend == "Vulkan" {
+
+		file, exists := files["ggml-vulkan.dll"]
+
+		if !exists || file.Size == 0 {
+			return fmt.Errorf("missing Vulkan backend library")
+		}
+
+		return nil
+	}
+
+	file, exists := files["ggml-cuda.dll"]
+
+	if !exists || file.Size == 0 {
+		return fmt.Errorf("missing CUDA backend library")
 	}
 
 	cudaMajor := r.CUDAToolkit / 1000

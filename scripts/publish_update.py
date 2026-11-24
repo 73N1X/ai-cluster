@@ -19,6 +19,16 @@ parser.add_argument("--sequence", type=int, required=True)
 parser.add_argument("--channel", choices=["dev", "stable"], default="dev")
 args = parser.parse_args()
 
+from verify_worker_build import verify_worker_build
+
+verify_worker_build(
+    args.binary,
+    args.version,
+    args.sequence,
+    args.channel,
+)
+
+
 if not re.fullmatch(r"\d+\.\d+\.\d+(-dev)?", args.version):
     raise SystemExit("Invalid version")
 

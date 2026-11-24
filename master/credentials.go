@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -243,6 +244,8 @@ func authenticatedHeartbeat(
 	node.Address = ""
 
 	if err := validateNetworkTelemetry(&node); err != nil {
+		log.Printf("Node network telemetry rejected: %v", err)
+
 		apiError(w, 400, err.Error())
 		return
 	}

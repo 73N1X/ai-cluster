@@ -11,6 +11,8 @@ import (
 )
 
 type activeRuntimeRegistry struct {
+	InstalledRuntimeIDs []string `json:"installed_runtime_ids,omitempty"`
+
 	RuntimeID string          `json:"runtime_id"`
 	Catalog   json.RawMessage `json:"catalog"`
 }
@@ -52,9 +54,91 @@ func persistRuntimeRegistry(
 		return err
 	}
 
+	var previousIDs []string
+	previousActiveID := ""
+
+	previous, err := readRuntimeRegistry(dataDir)
+
+	if err == nil {
+
+		previousCatalog, err := verifyRuntimeCatalog(
+			previous.Catalog,
+		)
+
+		if err != nil {
+			return fmt.Errorf(
+				"previous runtime registry signature invalid: %w",
+				err,
+			)
+		}
+
+		previousActiveID = previous.RuntimeID
+
+		candidates := append(
+			[]string{previous.RuntimeID},
+			previous.InstalledRuntimeIDs...,
+		)
+
+		for _, id := range candidates {
+
+			if _, err := findRuntimeDistribution(
+				previousCatalog,
+				id,
+			); err == nil {
+
+				previousIDs = append(previousIDs, id)
+			}
+		}
+
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+
+	installed, err := reconcileInstalledRuntimeIDs(
+		catalog,
+		previousIDs,
+		runtimeID,
+	)
+
+	if err != nil {
+		return err
+	}
+
+	activeID := runtimeID
+
+	newDistribution, err := findRuntimeDistribution(
+		catalog, runtimeID,
+	)
+
+	if err != nil {
+		return err
+	}
+
+	if newDistribution.Backend == "Vulkan" &&
+		previousActiveID != "" {
+
+		previousDistribution, previousErr :=
+			findRuntimeDistribution(
+				catalog,
+				previousActiveID,
+			)
+
+		if previousErr == nil &&
+			previousDistribution.Backend == "CUDA" {
+
+			for _, id := range installed {
+				if id == previousActiveID {
+					activeID = previousActiveID
+					break
+				}
+			}
+		}
+	}
+
 	registry := activeRuntimeRegistry{
-		RuntimeID: runtimeID,
-		Catalog:   json.RawMessage(data),
+		RuntimeID:           activeID,
+		Catalog:             json.RawMessage(data),
+		InstalledRuntimeIDs: installed,
 	}
 
 	raw, err := json.Marshal(registry)
@@ -112,22 +196,21 @@ func persistRuntimeRegistry(
 	)
 }
 
-func loadRuntimeRegistry(
-	ctx context.Context,
+func readRuntimeRegistry(
 	dataDir string,
-) (*protocol.RuntimeDistribution, string, error) {
+) (*activeRuntimeRegistry, error) {
 	path := runtimeRegistryPath(dataDir)
 
 	info, err := os.Lstat(path)
 
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 
 	if !info.Mode().IsRegular() ||
 		info.Size() <= 0 ||
 		info.Size() > maxRuntimeRegistryBytes {
-		return nil, "", fmt.Errorf(
+		return nil, fmt.Errorf(
 			"invalid runtime registry file",
 		)
 	}
@@ -135,7 +218,7 @@ func loadRuntimeRegistry(
 	file, err := os.Open(path)
 
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 
 	defer file.Close()
@@ -148,11 +231,11 @@ func loadRuntimeRegistry(
 	)
 
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 
 	if len(data) > maxRuntimeRegistryBytes {
-		return nil, "", fmt.Errorf(
+		return nil, fmt.Errorf(
 			"runtime registry exceeds size limit",
 		)
 	}
@@ -172,7 +255,7 @@ func loadRuntimeRegistry(
 
 		if legacyErr != nil ||
 			len(legacy.Runtimes) != 1 {
-			return nil, "", fmt.Errorf(
+			return nil, fmt.Errorf(
 				"invalid runtime registry",
 			)
 		}
@@ -184,37 +267,17 @@ func loadRuntimeRegistry(
 			json.RawMessage(data)
 	}
 
-	catalog, err := verifyRuntimeCatalog(
-		registry.Catalog,
-	)
+	return &registry, nil
+}
 
-	if err != nil {
-		return nil, "", err
-	}
+func loadRuntimeRegistry(
+	ctx context.Context,
+	dataDir string,
+) (*protocol.RuntimeDistribution, string, error) {
 
-	distribution, err := findRuntimeDistribution(
-		catalog,
-		registry.RuntimeID,
-	)
-
-	if err != nil {
-		return nil, "", err
-	}
-
-	if err := acceptRuntimeCatalog(
+	return loadInstalledRuntimeRegistry(
 		ctx,
-		registry.Catalog,
 		dataDir,
-	); err != nil {
-		return nil, "", err
-	}
-
-	directory := filepath.Join(
-		dataDir,
-		"runtimes",
-		distribution.Engine,
-		distribution.ID,
+		"",
 	)
-
-	return distribution, directory, nil
 }

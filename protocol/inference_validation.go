@@ -43,6 +43,10 @@ func ValidateInferenceRequest(
 		return fmt.Errorf("invalid inference GPU UUID")
 	}
 
+	if err := validateInferenceBackend(request); err != nil {
+		return err
+	}
+
 	if !ValidPerformanceBenchmark(request) {
 		return fmt.Errorf("invalid performance benchmark")
 	}

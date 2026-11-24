@@ -174,15 +174,25 @@ func executeInference(
 			return result, err
 		}
 
-		resources, err := resolveInferenceResources(
+		resources, err := resolveRequestedInferenceResources(
 			ctx,
 			dataDir,
 			modelID,
 			catalogSequence,
+			request.RuntimeID,
+			request.Backend,
 		)
 
 		if err != nil {
 			return result, err
+		}
+
+		if resources.Runtime.Backend == "Vulkan" &&
+			request.Backend != "Vulkan" {
+
+			return result, fmt.Errorf(
+				"explicit Vulkan backend assignment required",
+			)
 		}
 
 		gpu, err := acquireInferenceGPU(
@@ -321,12 +331,47 @@ func executeInference(
 		result.StartupMS = engine.startupMS
 	}
 
-	result.CUDAModelBufferBytes = engine.modelBufferBytes
-	result.CUDAKVBufferBytes = engine.kvBufferBytes
-	result.CUDAComputeBufferBytes = engine.computeBufferBytes
+	switch engine.gpu.Backend {
+
+	case "CUDA", "":
+
+		result.CUDAModelBufferBytes =
+			engine.modelBufferBytes
+
+		result.CUDAKVBufferBytes =
+			engine.kvBufferBytes
+
+		result.CUDAComputeBufferBytes =
+			engine.computeBufferBytes
+
+		result.CUDADriverAPI =
+			engine.gpu.DriverAPI
+
+	case "Vulkan":
+
+		result.Backend = "Vulkan"
+
+		result.VulkanAPIVersion =
+			uint32(engine.gpu.DriverAPI)
+
+		result.VulkanDriverVersion =
+			engine.gpu.VulkanDriverVersion
+
+		result.VulkanDriverUUID =
+			engine.gpu.VulkanDriverUUID
+
+		result.VulkanModelBufferBytes =
+			engine.modelBufferBytes
+
+		result.VulkanKVBufferBytes =
+			engine.kvBufferBytes
+
+		result.VulkanComputeBufferBytes =
+			engine.computeBufferBytes
+	}
 
 	result.GPUUUID = engine.gpu.UUID
-	result.CUDADriverAPI = engine.gpu.DriverAPI
+
 	result.VRAMTotalBytes = engine.gpu.TotalBytes
 	result.VRAMFreeBeforeBytes = engine.gpu.FreeBytes
 	result.VRAMEstimatedBytes = engine.gpu.RequiredBytes
@@ -405,6 +450,14 @@ func startInferenceEngine(
 		engine,
 		protocol.InferenceEngineLoading,
 	)
+
+	if gpu.Backend == "Vulkan" &&
+		!inferencePCIPattern.MatchString(gpu.PCIBusID) {
+
+		return nil, fmt.Errorf(
+			"Vulkan GPU PCI identity unavailable",
+		)
+	}
 
 	port, err := allocateInferencePort()
 
@@ -528,22 +581,38 @@ func startInferenceEngine(
 		startupDuration.Round(time.Millisecond),
 	)
 
-	if err := waitInferenceOffload(ctx, output, process.Done()); err != nil {
+	if err := waitBackendInferenceOffload(ctx, output, process.Done(), gpu.Backend); err != nil {
 		return nil, err
 	}
 
-	modelBufferBytes, err := measureCUDAModelBuffer(output)
+	if gpu.Backend == "Vulkan" {
+
+		if err := verifyVulkanProcessIdentity(
+			output,
+			gpu.PCIBusID,
+		); err != nil {
+			return nil, err
+		}
+
+		log.Printf(
+			"Vulkan physical device verified: UUID=%s PCI=%s",
+			gpu.UUID,
+			gpu.PCIBusID,
+		)
+	}
+
+	modelBufferBytes, err := measureBackendModelBuffer(output, gpu.Backend)
 
 	if err != nil {
 		return nil, err
 	}
 
 	if modelBufferBytes > gpu.TotalBytes {
-		return nil, fmt.Errorf("CUDA model allocation exceeds device capacity")
+		return nil, fmt.Errorf("GPU model allocation exceeds device capacity")
 	}
 
 	kvBufferBytes, computeBufferBytes, err :=
-		measureAdditionalCUDABuffers(output)
+		measureBackendAdditionalBuffers(output, gpu.Backend)
 
 	if err != nil {
 		return nil, err
@@ -553,7 +622,7 @@ func startInferenceEngine(
 		computeBufferBytes > gpu.TotalBytes {
 
 		return nil, fmt.Errorf(
-			"CUDA buffer allocations exceed device capacity",
+			"GPU buffer allocations exceed device capacity",
 		)
 	}
 
