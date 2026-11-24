@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
+	"crypto/tls"
 	"crypto/x509"
 	_ "embed"
 	"encoding/base64"
@@ -12,6 +13,7 @@ import (
 	"encoding/pem"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"regexp"
@@ -33,17 +35,34 @@ var updateVersionPattern = regexp.MustCompile(
 )
 
 func newUpdateTransport() *http.Transport {
-	transport := http.DefaultTransport.(*http.Transport).Clone()
+	protocols := new(http.Protocols)
+	protocols.SetHTTP1(true)
 
-	transport.Protocols = new(http.Protocols)
-	transport.Protocols.SetHTTP1(true)
-	transport.Protocols.SetHTTP2(false)
+	return &http.Transport{
+		Proxy: http.ProxyFromEnvironment,
 
-	transport.ForceAttemptHTTP2 = false
-	transport.ResponseHeaderTimeout = 20 * time.Second
-	transport.DisableKeepAlives = true
+		DialContext: (&net.Dialer{
+			Timeout:   15 * time.Second,
+			KeepAlive: 30 * time.Second,
+		}).DialContext,
 
-	return transport
+		Protocols: protocols,
+
+		TLSClientConfig: &tls.Config{
+			MinVersion: tls.VersionTLS12,
+			NextProtos: []string{"http/1.1"},
+		},
+
+		TLSNextProto: map[string]func(
+			string, *tls.Conn,
+		) http.RoundTripper{},
+
+		ForceAttemptHTTP2:     false,
+		TLSHandshakeTimeout:   15 * time.Second,
+		ResponseHeaderTimeout: 20 * time.Second,
+		ExpectContinueTimeout: time.Second,
+		DisableKeepAlives:     true,
+	}
 }
 
 var updateClient = &http.Client{
@@ -199,6 +218,9 @@ func downloadUpdate(
 		return "", err
 	}
 
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
 	req, err := http.NewRequestWithContext(
 		ctx, http.MethodGet,
 		updateURL()+"/"+manifest.Filename, nil,
@@ -225,11 +247,15 @@ func downloadUpdate(
 	defer os.Remove(file.Name())
 	defer file.Close()
 
+	progress := monitorUpdateDownload(
+		ctx, cancel, resp.Body, manifest.Size,
+	)
+
 	hash := sha256.New()
 
 	size, err := io.Copy(
 		io.MultiWriter(file, hash),
-		io.LimitReader(resp.Body, manifest.Size+1),
+		io.LimitReader(progress, manifest.Size+1),
 	)
 
 	if err != nil {
