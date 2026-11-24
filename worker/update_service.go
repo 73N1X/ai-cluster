@@ -9,13 +9,37 @@ import (
 	"time"
 )
 
-func runUpdateService(ctx context.Context, dir string, stop context.CancelFunc) {
+const (
+	updateCheckInterval = 5 * time.Minute
+	updateRetryMin      = 15 * time.Second
+	updateRetryMax      = 5 * time.Minute
+)
+
+func nextUpdateBackoff(current time.Duration) time.Duration {
+	if current < updateRetryMin {
+		return updateRetryMin
+	}
+
+	if current >= updateRetryMax/2 {
+		return updateRetryMax
+	}
+
+	return current * 2
+}
+
+func runUpdateService(
+	ctx context.Context,
+	dir string,
+	stop context.CancelFunc,
+) {
 	if runtime.GOOS != "windows" {
 		return
 	}
 
 	timer := time.NewTimer(15 * time.Second)
 	defer timer.Stop()
+
+	var backoff time.Duration
 
 	for {
 		select {
@@ -30,45 +54,81 @@ func runUpdateService(ctx context.Context, dir string, stop context.CancelFunc) 
 				}
 			}
 
-			manifest, err := checkForUpdate(ctx)
+			installed, err := processUpdate(ctx, dir)
 
-			if err != nil {
-				log.Printf("Update check failed: %v", err)
-			} else if manifest != nil &&
-				!isUpdateRejected(dir, manifest.Sequence) {
-				log.Printf(
-					"New update available: %s (sequence %d)",
-					manifest.Version,
-					manifest.Sequence,
-				)
-
-				path, err := downloadUpdate(
-					ctx,
-					manifest,
-					filepath.Join(dir, "updates", updateChannel),
-				)
-
-				if err != nil {
-					log.Printf("Update download failed: %v", err)
-				} else {
-					log.Printf("Update downloaded and verified: %s", path)
-					installErr := launchUpdateInstaller(ctx, path, manifest)
-
-					if err := os.Remove(path); err != nil {
-						log.Printf("Update staging cleanup: %v", err)
-					}
-
-					if err := installErr; err != nil {
-						log.Printf("Update installer failed: %v", err)
-					} else {
-						log.Print("Installer ready; shutting down Worker")
-						stop()
-						return
-					}
-				}
+			if ctx.Err() != nil {
+				return
 			}
 
-			timer.Reset(5 * time.Minute)
+			if installed {
+				log.Print("Installer ready; shutting down Worker")
+				stop()
+				return
+			}
+
+			if err != nil {
+				backoff = nextUpdateBackoff(backoff)
+
+				log.Printf(
+					"Update attempt failed: %v | Retry in %s",
+					err, backoff,
+				)
+
+				timer.Reset(backoff)
+				continue
+			}
+
+			backoff = 0
+			timer.Reset(updateCheckInterval)
 		}
 	}
+}
+
+func processUpdate(
+	ctx context.Context,
+	dir string,
+) (bool, error) {
+	manifest, err := checkForUpdate(ctx)
+	if err != nil {
+		return false, err
+	}
+
+	if manifest == nil {
+		return false, nil
+	}
+
+	if isUpdateRejected(dir, manifest.Sequence) {
+		return false, nil
+	}
+
+	log.Printf(
+		"New update available: %s (sequence %d)",
+		manifest.Version,
+		manifest.Sequence,
+	)
+
+	path, err := downloadUpdate(
+		ctx,
+		manifest,
+		filepath.Join(dir, "updates", updateChannel),
+	)
+
+	if err != nil {
+		return false, err
+	}
+
+	log.Printf("Update downloaded and verified: %s", path)
+
+	defer func() {
+		if err := os.Remove(path); err != nil &&
+			!os.IsNotExist(err) {
+			log.Printf("Update staging cleanup: %v", err)
+		}
+	}()
+
+	if err := launchUpdateInstaller(ctx, path, manifest); err != nil {
+		return false, err
+	}
+
+	return true, nil
 }
