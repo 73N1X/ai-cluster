@@ -15,7 +15,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"os"
 	"regexp"
 	"runtime"
 	"strconv"
@@ -206,83 +205,4 @@ func checkForUpdate(ctx context.Context) (*UpdateManifest, error) {
 	}
 
 	return manifest, nil
-}
-
-func downloadUpdate(
-	ctx context.Context,
-	manifest *UpdateManifest,
-	dir string,
-) (string, error) {
-
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return "", err
-	}
-
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-
-	req, err := http.NewRequestWithContext(
-		ctx, http.MethodGet,
-		updateURL()+"/"+manifest.Filename, nil,
-	)
-	if err != nil {
-		return "", err
-	}
-
-	resp, err := updateClient.Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != 200 {
-		return "", fmt.Errorf("download HTTP %d", resp.StatusCode)
-	}
-
-	file, err := os.CreateTemp(dir, ".update-*.tmp")
-	if err != nil {
-		return "", err
-	}
-
-	defer os.Remove(file.Name())
-	defer file.Close()
-
-	progress := monitorUpdateDownload(
-		ctx, cancel, resp.Body, manifest.Size,
-	)
-
-	hash := sha256.New()
-
-	size, err := io.Copy(
-		io.MultiWriter(file, hash),
-		io.LimitReader(progress, manifest.Size+1),
-	)
-
-	if err != nil {
-		return "", err
-	}
-
-	if size != manifest.Size {
-		return "", fmt.Errorf("update size mismatch")
-	}
-
-	if hex.EncodeToString(hash.Sum(nil)) != manifest.SHA256 {
-		return "", fmt.Errorf("update SHA256 mismatch")
-	}
-
-	if err := file.Sync(); err != nil {
-		return "", err
-	}
-
-	if err := file.Close(); err != nil {
-		return "", err
-	}
-
-	target := file.Name() + ".exe"
-
-	if err := os.Rename(file.Name(), target); err != nil {
-		return "", err
-	}
-
-	return target, nil
 }

@@ -31,12 +31,15 @@ func monitorUpdateDownload(
 	cancel context.CancelFunc,
 	source io.Reader,
 	total int64,
+	offset int64,
 ) *updateProgress {
 
 	p := &updateProgress{
 		source: source,
 		total:  total,
 	}
+
+	p.received.Store(offset)
 
 	started := time.Now()
 	p.lastActivity.Store(started.UnixNano())
@@ -70,7 +73,7 @@ func monitorUpdateDownload(
 					percent := float64(received) *
 						100 / float64(p.total)
 
-					speed := float64(received) /
+					speed := float64(received-offset) /
 						now.Sub(started).Seconds() /
 						1024
 
