@@ -41,16 +41,17 @@ var updateClient = &http.Client{
 }
 
 type UpdateManifest struct {
-	Schema      int    `json:"schema"`
-	Version     string `json:"version"`
-	Sequence    uint64 `json:"sequence"`
-	Channel     string `json:"channel"`
-	OS          string `json:"os"`
-	Arch        string `json:"arch"`
-	Filename    string `json:"filename"`
-	Size        int64  `json:"size"`
-	SHA256      string `json:"sha256"`
-	PublishedAt string `json:"published_at"`
+	signedEnvelope []byte
+	Schema         int    `json:"schema"`
+	Version        string `json:"version"`
+	Sequence       uint64 `json:"sequence"`
+	Channel        string `json:"channel"`
+	OS             string `json:"os"`
+	Arch           string `json:"arch"`
+	Filename       string `json:"filename"`
+	Size           int64  `json:"size"`
+	SHA256         string `json:"sha256"`
+	PublishedAt    string `json:"published_at"`
 }
 
 func updateURL() string {
@@ -123,6 +124,7 @@ func verifyUpdateManifest(data []byte) (*UpdateManifest, error) {
 		return nil, fmt.Errorf("invalid update hash")
 	}
 
+	manifest.signedEnvelope = append([]byte(nil), data...)
 	return &manifest, nil
 }
 
@@ -236,7 +238,7 @@ func downloadUpdate(
 		return "", err
 	}
 
-	target := filepath.Join(dir, manifest.Filename)
+	target := file.Name() + ".exe"
 
 	if err := os.Rename(file.Name(), target); err != nil {
 		return "", err

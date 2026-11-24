@@ -3,12 +3,14 @@ package main
 import (
 	"context"
 	"log"
+	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"time"
 )
 
-func runUpdateService(ctx context.Context, dir string) {
+func runUpdateService(ctx context.Context, dir string, stop context.CancelFunc) {
 	if runtime.GOOS != "windows" {
 		return
 	}
@@ -22,11 +24,19 @@ func runUpdateService(ctx context.Context, dir string) {
 			return
 
 		case <-timer.C:
+			if ready := os.Getenv("AI_CLUSTER_UPDATE_READY"); ready != "" {
+				if _, err := os.Stat(ready); err != nil {
+					timer.Reset(5 * time.Second)
+					continue
+				}
+			}
+
 			manifest, err := checkForUpdate(ctx)
 
 			if err != nil {
 				log.Printf("Update check failed: %v", err)
-			} else if manifest != nil {
+			} else if manifest != nil &&
+				strconv.FormatUint(manifest.Sequence, 10) != os.Getenv("AI_CLUSTER_SKIP_SEQUENCE") {
 				log.Printf(
 					"New update available: %s (sequence %d)",
 					manifest.Version,
@@ -43,8 +53,13 @@ func runUpdateService(ctx context.Context, dir string) {
 					log.Printf("Update download failed: %v", err)
 				} else {
 					log.Printf("Update downloaded and verified: %s", path)
-					log.Print("Update staged successfully")
-					return
+					if err := launchUpdateInstaller(ctx, path, manifest); err != nil {
+						log.Printf("Update installer failed: %v", err)
+					} else {
+						log.Print("Installer ready; shutting down Worker")
+						stop()
+						return
+					}
 				}
 			}
 

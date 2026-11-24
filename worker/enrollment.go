@@ -55,6 +55,10 @@ func post(ctx context.Context, master, token, endpoint string, node protocol.Nod
 var defaultMaster = "https://clusternode.prestapp.xyz"
 
 func main() {
+	if handleUpdateMode() {
+		return
+	}
+
 	masterFlag := flag.String("master", defaultMaster, "Master origin")
 	invite := flag.Bool("invite", false, "Prompt for a one-time invitation")
 	local := flag.Bool("allow-local-http", false, "Allow HTTP only on loopback for testing")
@@ -115,7 +119,7 @@ func main() {
 	} else if *invite {
 		log.Print("Existing credential retained; invitation not requested")
 	}
-	go runUpdateService(ctx, dir)
+	go runUpdateService(ctx, dir, stop)
 
 	log.Printf("AI Cluster Worker v%s | %s | %s | %s", Version, id, hostname, master)
 	ticker := time.NewTicker(5 * time.Second)
@@ -172,6 +176,12 @@ func main() {
 				network = nm
 				go network.runDiagnostics(ctx)
 				log.Printf("Private network connected: %s", network.Address)
+
+				if ready := os.Getenv("AI_CLUSTER_UPDATE_READY"); ready != "" {
+					if err := os.WriteFile(ready, []byte(Version), 0600); err != nil {
+						log.Printf("Update readiness error: %v", err)
+					}
+				}
 			}
 		}
 
