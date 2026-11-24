@@ -369,6 +369,16 @@ func runProvisioningPass(
 			)
 		}
 
+		if _, err := schedulePerformanceBenchmark(
+			ctx, node.ID,
+		); err != nil {
+			log.Printf(
+				"Automatic performance benchmark failed: worker=%s | error=%v",
+				node.ID,
+				err,
+			)
+		}
+
 	}
 
 	return nil

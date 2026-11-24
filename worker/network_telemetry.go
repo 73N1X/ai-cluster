@@ -142,6 +142,11 @@ func snapshotNetworkTelemetry() *protocol.NetworkTelemetry {
 
 func workerCapabilities() *protocol.WorkerCapabilities {
 	return &protocol.WorkerCapabilities{
+		GPUSelection: runtime.GOOS == "windows" &&
+			runtime.GOARCH == "amd64" &&
+			!benchmarkEnabled &&
+			remoteExecutorReady.Load(),
+
 		ModelProvision: runtime.GOOS == "windows" &&
 			runtime.GOARCH == "amd64" &&
 			!benchmarkEnabled &&

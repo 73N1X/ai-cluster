@@ -38,5 +38,15 @@ func ValidateInferenceRequest(
 		return fmt.Errorf("invalid sampling temperature")
 	}
 
+	if request.GPUUUID != "" &&
+		!ValidInferenceGPUUUID(request.GPUUUID) {
+		return fmt.Errorf("invalid inference GPU UUID")
+	}
+
+	if !ValidPerformanceBenchmark(request) {
+		return fmt.Errorf("invalid performance benchmark")
+	}
+
 	return nil
+
 }

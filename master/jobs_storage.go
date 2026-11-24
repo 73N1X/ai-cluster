@@ -48,7 +48,7 @@ runtime_id TEXT NOT NULL DEFAULT '',
 		return err
 	}
 
-	return nil
+	return initPerformanceStorage()
 }
 
 func expireJobs(ctx context.Context) error {

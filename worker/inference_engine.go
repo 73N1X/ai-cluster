@@ -168,6 +168,7 @@ func executeInference(
 		ctx,
 		resources,
 		request.ContextTokens,
+		request.GPUUUID,
 	)
 
 	if err != nil {
@@ -181,6 +182,15 @@ func executeInference(
 		gpu.FreeBytes/inferenceMiB,
 		gpu.RequiredBytes/inferenceMiB,
 	)
+
+	if request.BenchmarkProfile != "" &&
+		(resources.Runtime.ID != request.BenchmarkRuntimeID ||
+			gpu.DriverAPI != request.BenchmarkDriverAPI) {
+
+		return result, fmt.Errorf(
+			"benchmark runtime or CUDA driver changed",
+		)
+	}
 
 	port, err := allocateInferencePort()
 
@@ -305,6 +315,31 @@ func executeInference(
 		return result, err
 	}
 
+	modelBufferBytes, err := measureCUDAModelBuffer(output)
+
+	if err != nil {
+		return result, err
+	}
+
+	if modelBufferBytes > gpu.TotalBytes {
+		return result, fmt.Errorf("CUDA model allocation exceeds device capacity")
+	}
+
+	kvBufferBytes, computeBufferBytes, err :=
+		measureAdditionalCUDABuffers(output)
+
+	if err != nil {
+		return result, err
+	}
+
+	if modelBufferBytes+kvBufferBytes+
+		computeBufferBytes > gpu.TotalBytes {
+
+		return result, fmt.Errorf(
+			"CUDA buffer allocations exceed device capacity",
+		)
+	}
+
 	generationCtx, generationCancel :=
 		context.WithTimeout(
 			ctx,
@@ -326,6 +361,17 @@ func executeInference(
 
 	result.StartupMS =
 		startupDuration.Milliseconds()
+
+	result.CUDAModelBufferBytes = modelBufferBytes
+	result.CUDAKVBufferBytes = kvBufferBytes
+	result.CUDAComputeBufferBytes = computeBufferBytes
+
+	result.GPUUUID = gpu.UUID
+	result.CUDADriverAPI = gpu.DriverAPI
+	result.VRAMTotalBytes = gpu.TotalBytes
+	result.VRAMFreeBeforeBytes = gpu.FreeBytes
+	result.VRAMEstimatedBytes = gpu.RequiredBytes
+	result.ModelCatalogSequence = catalogSequence
 
 	result.DurationMS =
 		time.Since(started).Milliseconds()

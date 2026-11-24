@@ -80,6 +80,81 @@ func validateInferenceJobResult(
 		return fmt.Errorf("invalid inference resource identity")
 	}
 
+	if job.Inference.GPUUUID != "" &&
+		!strings.EqualFold(
+			output.GPUUUID,
+			job.Inference.GPUUUID,
+		) {
+		return fmt.Errorf("inference GPU assignment mismatch")
+	}
+
+	if output.CUDAModelBufferBytes != 0 &&
+		(output.GPUUUID == "" ||
+			output.CUDAModelBufferBytes > output.VRAMTotalBytes) {
+		return fmt.Errorf("invalid CUDA model buffer measurement")
+	}
+
+	if output.CUDAKVBufferBytes != 0 ||
+		output.CUDAComputeBufferBytes != 0 {
+
+		if output.GPUUUID == "" ||
+			output.CUDAModelBufferBytes == 0 ||
+			output.CUDAKVBufferBytes > output.VRAMTotalBytes ||
+			output.CUDAComputeBufferBytes > output.VRAMTotalBytes ||
+			output.VRAMTotalBytes > 16*1024*1024*1024*1024 {
+
+			return fmt.Errorf(
+				"invalid CUDA memory measurements",
+			)
+		}
+
+		if output.CUDAModelBufferBytes+
+			output.CUDAKVBufferBytes+
+			output.CUDAComputeBufferBytes >
+			output.VRAMTotalBytes {
+
+			return fmt.Errorf(
+				"CUDA buffer measurements exceed device capacity",
+			)
+		}
+	}
+
+	if output.GPUUUID != "" {
+		if !cudaDeviceUUID.MatchString(output.GPUUUID) {
+			return fmt.Errorf("invalid inference GPU UUID")
+		}
+
+		if output.CUDADriverAPI <= 0 ||
+			output.CUDADriverAPI > 100000 {
+			return fmt.Errorf("invalid inference CUDA driver")
+		}
+
+		if output.VRAMTotalBytes == 0 ||
+			output.VRAMTotalBytes > 16*1024*1024*1024*1024 ||
+			output.VRAMFreeBeforeBytes > output.VRAMTotalBytes ||
+			output.VRAMEstimatedBytes == 0 ||
+			output.VRAMEstimatedBytes > output.VRAMFreeBeforeBytes {
+			return fmt.Errorf("invalid inference VRAM accounting")
+		}
+
+		if output.ModelCatalogSequence == 0 ||
+			output.ModelCatalogSequence != job.CatalogSequence {
+			return fmt.Errorf("invalid inference catalog identity")
+		}
+	} else if output.CUDADriverAPI != 0 ||
+		output.VRAMTotalBytes != 0 ||
+		output.VRAMFreeBeforeBytes != 0 ||
+		output.VRAMEstimatedBytes != 0 ||
+		output.ModelCatalogSequence != 0 {
+		return fmt.Errorf("incomplete inference GPU identity")
+	}
+
+	if err := validatePerformanceResult(
+		job, output,
+	); err != nil {
+		return err
+	}
+
 	if !utf8.ValidString(output.Text) ||
 		strings.TrimSpace(output.Text) == "" ||
 		len(output.Text) > protocol.MaxInferenceOutputBytes {

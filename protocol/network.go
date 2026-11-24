@@ -3,6 +3,8 @@ package protocol
 import "time"
 
 type WorkerCapabilities struct {
+	GPUSelection bool `json:"gpu_selection,omitempty"`
+
 	InferenceExecution bool `json:"inference_execution,omitempty"`
 	ModelProvision     bool `json:"model_provision,omitempty"`
 	RuntimeProvision   bool `json:"runtime_provision,omitempty"`

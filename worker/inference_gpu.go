@@ -10,6 +10,8 @@ import (
 const inferenceMiB uint64 = 1024 * 1024
 
 type inferenceGPUSelection struct {
+	DriverAPI int
+
 	Index int
 	UUID  string
 	Name  string
@@ -41,6 +43,18 @@ func selectInferenceGPU(
 	compute *protocol.ComputeTelemetry,
 	gpus []protocol.GPU,
 	contextTokens int,
+) (*inferenceGPUSelection, error) {
+	return selectRequestedInferenceGPU(
+		resources, compute, gpus, contextTokens, "",
+	)
+}
+
+func selectRequestedInferenceGPU(
+	resources *inferenceResources,
+	compute *protocol.ComputeTelemetry,
+	gpus []protocol.GPU,
+	contextTokens int,
+	requestedUUID string,
 ) (*inferenceGPUSelection, error) {
 
 	if resources == nil ||
@@ -78,6 +92,11 @@ func selectInferenceGPU(
 	var selected *inferenceGPUSelection
 
 	for _, device := range compute.CUDADevices {
+
+		if requestedUUID != "" &&
+			!strings.EqualFold(device.UUID, requestedUUID) {
+			continue
+		}
 
 		if device.ComputeMajor <
 			distribution.MinComputeMajor {
@@ -122,6 +141,8 @@ func selectInferenceGPU(
 			}
 
 			candidate := &inferenceGPUSelection{
+				DriverAPI: compute.CUDADriverAPI,
+
 				Index: device.Index,
 				UUID:  device.UUID,
 				Name:  device.Name,
@@ -153,6 +174,7 @@ func acquireInferenceGPU(
 	ctx context.Context,
 	resources *inferenceResources,
 	contextTokens int,
+	requestedUUID string,
 ) (*inferenceGPUSelection, error) {
 
 	if err := ctx.Err(); err != nil {
@@ -171,11 +193,12 @@ func acquireInferenceGPU(
 		return nil, err
 	}
 
-	return selectInferenceGPU(
+	return selectRequestedInferenceGPU(
 		resources,
 		&compute,
 		gpus,
 		contextTokens,
+		requestedUUID,
 	)
 }
 

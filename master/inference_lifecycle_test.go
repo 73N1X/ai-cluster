@@ -16,6 +16,11 @@ func TestInferenceJobLifecycle(t *testing.T) {
 	setupRuntimeTestCatalog(t)
 	setupModelTestCatalog(t)
 
+	// Synthetic catalog must advertise a valid context limit.
+	if masterModelCatalog.Models[0].ContextTokens == 0 {
+		masterModelCatalog.Models[0].ContextTokens = 32768
+	}
+
 	t.Setenv("CLUSTER_INFERENCE_JOBS", "1")
 
 	model := masterModelCatalog.Models[0]

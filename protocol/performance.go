@@ -1,0 +1,61 @@
+package protocol
+
+const PerformanceBasicV1 = "basic-v1"
+
+func PerformanceBenchmarkRequest(
+	profile string,
+	gpuUUID string,
+	runtimeID string,
+	driverAPI int,
+) (*InferenceRequest, bool) {
+
+	if profile != PerformanceBasicV1 ||
+		!ValidInferenceGPUUUID(gpuUUID) ||
+		runtimeID == "" ||
+		len(runtimeID) > 128 ||
+		driverAPI <= 0 ||
+		driverAPI > 100000 {
+		return nil, false
+	}
+
+	return &InferenceRequest{
+		BenchmarkProfile:   profile,
+		BenchmarkRuntimeID: runtimeID,
+		BenchmarkDriverAPI: driverAPI,
+
+		GPUUUID: gpuUUID,
+
+		Prompt: "Write a complete Go implementation of a " +
+			"concurrent in-memory key-value store with mutex " +
+			"protection, Get, Set, Delete, Exists, Len, Clear, " +
+			"Keys and Snapshot methods. Include explanatory " +
+			"comments and a complete usage example.",
+
+		ContextTokens: 1024,
+		MaxTokens:     256,
+		Temperature:   0,
+	}, true
+}
+
+func ValidPerformanceBenchmark(
+	request *InferenceRequest,
+) bool {
+
+	if request == nil {
+		return false
+	}
+
+	if request.BenchmarkProfile == "" {
+		return request.BenchmarkRuntimeID == "" &&
+			request.BenchmarkDriverAPI == 0
+	}
+
+	expected, ok := PerformanceBenchmarkRequest(
+		request.BenchmarkProfile,
+		request.GPUUUID,
+		request.BenchmarkRuntimeID,
+		request.BenchmarkDriverAPI,
+	)
+
+	return ok && *expected == *request
+}

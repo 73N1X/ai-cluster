@@ -48,6 +48,27 @@ func inferenceJobCompatible(
 		return false
 	}
 
+	if !inferenceDeviceCompatible(node, job.Inference) {
+		return false
+	}
+
+	distribution := masterModelDistribution(job.ModelID)
+
+	if distribution == nil ||
+		job.Inference.ContextTokens > distribution.ContextTokens {
+		return false
+	}
+
+	if job.Inference.BenchmarkProfile != "" {
+		if node.Compute == nil ||
+			node.Compute.RuntimeID !=
+				job.Inference.BenchmarkRuntimeID ||
+			node.Compute.CUDADriverAPI !=
+				job.Inference.BenchmarkDriverAPI {
+			return false
+		}
+	}
+
 	normalizeModelTelemetry(node)
 
 	if node.Compute == nil {

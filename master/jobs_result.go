@@ -276,6 +276,13 @@ func submitJobResult(
 		return
 	}
 
+	if err := storePerformanceProfile(
+		ctx, tx, job, &result,
+	); err != nil {
+		apiError(w, 500, "performance storage error")
+		return
+	}
+
 	if err := tx.Commit(); err != nil {
 		apiError(w, 500, "storage error")
 		return

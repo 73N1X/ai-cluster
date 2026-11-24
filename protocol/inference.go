@@ -11,6 +11,12 @@ const (
 )
 
 type InferenceRequest struct {
+	BenchmarkProfile   string `json:"benchmark_profile,omitempty"`
+	BenchmarkRuntimeID string `json:"benchmark_runtime_id,omitempty"`
+	BenchmarkDriverAPI int    `json:"benchmark_driver_api,omitempty"`
+
+	GPUUUID string `json:"gpu_uuid,omitempty"`
+
 	Prompt string `json:"prompt"`
 
 	ContextTokens int `json:"context_tokens"`
@@ -20,6 +26,21 @@ type InferenceRequest struct {
 }
 
 type InferenceResult struct {
+	CUDAKVBufferBytes      uint64 `json:"cuda_kv_buffer_bytes,omitempty"`
+	CUDAComputeBufferBytes uint64 `json:"cuda_compute_buffer_bytes,omitempty"`
+
+	CUDAModelBufferBytes uint64 `json:"cuda_model_buffer_bytes,omitempty"`
+
+	GPUUUID string `json:"gpu_uuid,omitempty"`
+
+	CUDADriverAPI int `json:"cuda_driver_api,omitempty"`
+
+	VRAMTotalBytes      uint64 `json:"vram_total_bytes,omitempty"`
+	VRAMFreeBeforeBytes uint64 `json:"vram_free_before_bytes,omitempty"`
+	VRAMEstimatedBytes  uint64 `json:"vram_estimated_bytes,omitempty"`
+
+	ModelCatalogSequence uint64 `json:"model_catalog_sequence,omitempty"`
+
 	ModelID   string `json:"model_id"`
 	RuntimeID string `json:"runtime_id"`
 
