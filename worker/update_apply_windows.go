@@ -274,7 +274,7 @@ func applyWorkerUpdate() error {
 		exited <- cmd.Wait()
 	}()
 
-	timeout := time.NewTimer(120 * time.Second)
+	timeout := time.NewTimer(300 * time.Second)
 	defer timeout.Stop()
 
 	ticker := time.NewTicker(time.Second)

@@ -75,7 +75,7 @@ func startNetwork(
 		Logf:      func(string, ...any) {},
 	}
 
-	connectCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	connectCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 
 	status, err := server.Up(connectCtx)

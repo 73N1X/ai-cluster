@@ -178,7 +178,7 @@ func main() {
 
 			if networkErr != nil {
 				log.Printf("Private network unavailable: %v", networkErr)
-				nextNetworkAttempt = time.Now().Add(10 * time.Minute)
+				nextNetworkAttempt = time.Now().Add(15 * time.Second)
 			} else {
 				network = nm
 				go network.runDiagnostics(ctx)
