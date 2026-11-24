@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-const Version = "0.3.0"
+const Version = "0.4.0-dev"
 const NodeTimeout = 20 * time.Second
 
 var (
@@ -200,6 +200,10 @@ func main() {
 	defer db.Close()
 
 	mux := http.NewServeMux()
+
+	if err := initNetworkAPI(mux); err != nil {
+		log.Fatal(err)
+	}
 
 	if err := initDashboard(mux); err != nil {
 		log.Fatal(err)
