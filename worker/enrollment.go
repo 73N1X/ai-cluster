@@ -137,6 +137,19 @@ func main() {
 	} else if *invite {
 		log.Print("Existing credential retained; invitation not requested")
 	}
+
+	residentInference.root = ctx
+
+	go runInferencePressureMonitor(ctx)
+
+	defer func() {
+		stop()
+
+		if err := residentInference.Close(); err != nil {
+			log.Printf("Inference shutdown cleanup: %v", err)
+		}
+	}()
+
 	hardware := startHardwareService(ctx, dir)
 
 	updateWake := make(chan struct{}, 1)

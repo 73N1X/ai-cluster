@@ -26,6 +26,9 @@ type InferenceRequest struct {
 }
 
 type InferenceResult struct {
+	EngineReused bool  `json:"engine_reused,omitempty"`
+	EngineAgeMS  int64 `json:"engine_age_ms,omitempty"`
+
 	CUDAKVBufferBytes      uint64 `json:"cuda_kv_buffer_bytes,omitempty"`
 	CUDAComputeBufferBytes uint64 `json:"cuda_compute_buffer_bytes,omitempty"`
 

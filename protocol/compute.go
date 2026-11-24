@@ -3,6 +3,8 @@ package protocol
 import "time"
 
 type ComputeTelemetry struct {
+	Engines []InferenceEngineTelemetry `json:"engines,omitempty"`
+
 	Models []InstalledModelTelemetry `json:"models,omitempty"`
 
 	CUDAInitialized   bool         `json:"cuda_initialized"`

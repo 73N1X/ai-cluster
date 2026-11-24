@@ -34,6 +34,12 @@ func validatePerformanceResult(
 		return fmt.Errorf("benchmark resource identity mismatch")
 	}
 
+	if output.EngineReused {
+		return fmt.Errorf(
+			"cold benchmark cannot reuse a resident engine",
+		)
+	}
+
 	if output.CUDAModelBufferBytes == 0 ||
 		output.PromptTokensPerSecond <= 0 ||
 		output.TokensPerSecond <= 0 ||

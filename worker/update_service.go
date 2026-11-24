@@ -162,6 +162,10 @@ func processUpdate(
 		}
 	}()
 
+	if err := residentInference.Close(); err != nil {
+		return false, err
+	}
+
 	if err := launchUpdateInstaller(ctx, path, manifest); err != nil {
 		return false, err
 	}

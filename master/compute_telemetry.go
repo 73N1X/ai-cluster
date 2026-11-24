@@ -54,6 +54,7 @@ func validateComputeTelemetry(
 		compute.CUDADevices = nil
 		normalizeRuntimeTelemetry(node)
 		normalizeModelTelemetry(node)
+		normalizeInferenceEngineTelemetry(node)
 		return nil
 	}
 
@@ -103,6 +104,7 @@ func validateComputeTelemetry(
 
 	normalizeRuntimeTelemetry(node)
 	normalizeModelTelemetry(node)
+	normalizeInferenceEngineTelemetry(node)
 
 	return nil
 }

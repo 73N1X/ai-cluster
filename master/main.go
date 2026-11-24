@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-const Version = "0.5.6-dev"
+const Version = "0.5.8-dev"
 const NodeTimeout = 20 * time.Second
 
 var (

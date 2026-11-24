@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"os"
 	"time"
 )
 
@@ -131,7 +132,6 @@ func executeInference(
 	result protocol.InferenceResult,
 	executionError error,
 ) {
-
 	started := time.Now()
 
 	if err := protocol.ValidateInferenceRequest(
@@ -141,67 +141,281 @@ func executeInference(
 	}
 
 	ctx, cancel := context.WithTimeout(
-		ctx,
-		inferenceTotalTimeout,
+		ctx, inferenceTotalTimeout,
 	)
-
 	defer cancel()
 
-	resources, err := resolveInferenceResources(
-		ctx,
-		dataDir,
-		modelID,
-		catalogSequence,
-	)
+	m := &residentInference
 
-	if err != nil {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if err := ctx.Err(); err != nil {
 		return result, err
 	}
 
-	log.Printf(
-		"Inference resources verified: model=%s | runtime=%s",
-		resources.Model.ID,
-		resources.Runtime.ID,
-	)
+	m.invalidateTimerLocked()
 
-	gpu, err := acquireInferenceGPU(
-		ctx,
-		resources,
-		request.ContextTokens,
-		request.GPUUUID,
-	)
+	persistent := request.BenchmarkProfile == "" &&
+		m.root != nil &&
+		m.root.Err() == nil
 
-	if err != nil {
-		return result, err
-	}
+	reused := persistent &&
+		m.canReuseLocked(
+			ctx,
+			dataDir,
+			modelID,
+			catalogSequence,
+			request,
+		)
 
-	log.Printf(
-		"Inference GPU selected: %s | UUID=%s | free=%d MiB | estimated=%d MiB",
-		gpu.Name,
-		gpu.UUID,
-		gpu.FreeBytes/inferenceMiB,
-		gpu.RequiredBytes/inferenceMiB,
-	)
+	if !reused {
+		if err := m.closeLocked(); err != nil {
+			return result, err
+		}
 
-	if request.BenchmarkProfile != "" &&
-		(resources.Runtime.ID != request.BenchmarkRuntimeID ||
-			gpu.DriverAPI != request.BenchmarkDriverAPI) {
+		resources, err := resolveInferenceResources(
+			ctx,
+			dataDir,
+			modelID,
+			catalogSequence,
+		)
 
-		return result, fmt.Errorf(
-			"benchmark runtime or CUDA driver changed",
+		if err != nil {
+			return result, err
+		}
+
+		gpu, err := acquireInferenceGPU(
+			ctx,
+			resources,
+			request.ContextTokens,
+			request.GPUUUID,
+		)
+
+		if err != nil {
+			return result, err
+		}
+
+		if request.BenchmarkProfile != "" &&
+			(resources.Runtime.ID != request.BenchmarkRuntimeID ||
+				gpu.DriverAPI != request.BenchmarkDriverAPI) {
+
+			return result, fmt.Errorf(
+				"benchmark runtime or CUDA driver changed",
+			)
+		}
+
+		engineCtx := ctx
+
+		if persistent {
+			engineCtx = m.root
+		}
+
+		engine, err := startInferenceEngine(
+			ctx,
+			engineCtx,
+			resources,
+			gpu,
+			dataDir,
+			catalogSequence,
+			request,
+		)
+
+		// Preserve ownership even if startup cleanup failed.
+		m.engine = engine
+
+		if err != nil {
+			if cleanupErr := m.closeLocked(); cleanupErr != nil {
+				log.Printf("Engine startup cleanup: %v", cleanupErr)
+			}
+
+			return result, err
+		}
+
+		log.Printf(
+			"Inference engine COLD: PID=%d | GPU=%s",
+			engine.process.PID,
+			engine.gpu.UUID,
+		)
+	} else {
+		log.Printf(
+			"Inference engine WARM: PID=%d | GPU=%s",
+			m.engine.process.PID,
+			m.engine.gpu.UUID,
 		)
 	}
+
+	engine := m.engine
+
+	publishInferenceEngineState(
+		engine,
+		protocol.InferenceEngineBusy,
+	)
+
+	successful := false
+
+	defer func() {
+		if !successful ||
+			!persistent ||
+			!engine.alive() ||
+			ctx.Err() != nil ||
+			m.root.Err() != nil {
+
+			if err := m.closeLocked(); err != nil {
+				if executionError == nil {
+					executionError = err
+				}
+			}
+
+			return
+		}
+
+		engine.lastUsed = time.Now()
+
+		publishInferenceEngineState(
+			engine,
+			protocol.InferenceEngineIdle,
+		)
+
+		m.armIdleTimerLocked()
+
+	}()
+
+	generationCtx, generationCancel :=
+		context.WithTimeout(
+			ctx,
+			inferenceExecutionTimeout,
+		)
+
+	defer generationCancel()
+
+	result, err := engine.client.complete(
+		generationCtx,
+		modelID,
+		engine.key.RuntimeID,
+		request,
+	)
+
+	if err != nil {
+		return result, err
+	}
+
+	if persistent {
+		if err := engine.client.clearRequestState(ctx); err != nil {
+			return result, fmt.Errorf(
+				"inference context isolation failed: %w",
+				err,
+			)
+		}
+	}
+
+	result.EngineReused = reused
+
+	result.EngineAgeMS = time.Since(
+		engine.createdAt,
+	).Milliseconds()
+
+	if reused {
+		result.StartupMS = 0
+	} else {
+		result.StartupMS = engine.startupMS
+	}
+
+	result.CUDAModelBufferBytes = engine.modelBufferBytes
+	result.CUDAKVBufferBytes = engine.kvBufferBytes
+	result.CUDAComputeBufferBytes = engine.computeBufferBytes
+
+	result.GPUUUID = engine.gpu.UUID
+	result.CUDADriverAPI = engine.gpu.DriverAPI
+	result.VRAMTotalBytes = engine.gpu.TotalBytes
+	result.VRAMFreeBeforeBytes = engine.gpu.FreeBytes
+	result.VRAMEstimatedBytes = engine.gpu.RequiredBytes
+	result.ModelCatalogSequence = catalogSequence
+
+	result.DurationMS = time.Since(started).Milliseconds()
+
+	log.Printf(
+		"Inference completed: model=%s | PID=%d | reused=%t | tokens=%d | tokens_per_second=%.2f | duration=%dms",
+		modelID,
+		engine.process.PID,
+		reused,
+		result.GeneratedTokens,
+		result.TokensPerSecond,
+		result.DurationMS,
+	)
+
+	engine.completedRequests++
+
+	if reused {
+		engine.reusedRequests++
+	}
+
+	successful = true
+
+	return result, nil
+}
+
+func startInferenceEngine(
+	ctx context.Context,
+	engineCtx context.Context,
+	resources *inferenceResources,
+	gpu *inferenceGPUSelection,
+	dataDir string,
+	catalogSequence uint64,
+	request *protocol.InferenceRequest,
+) (
+	startedEngine *persistentInferenceEngine,
+	startError error,
+) {
+	modelID := resources.Model.ID
+
+	engineCtx, cancel := context.WithCancel(engineCtx)
+
+	engine := &persistentInferenceEngine{
+		key: inferenceEngineKey{
+			DataDir:         dataDir,
+			ModelID:         modelID,
+			CatalogSequence: catalogSequence,
+			RuntimeID:       resources.Runtime.ID,
+			GPUUUID:         gpu.UUID,
+			ContextTokens:   request.ContextTokens,
+		},
+
+		cancel:    cancel,
+		createdAt: time.Now(),
+		gpu:       *gpu,
+	}
+
+	defer func() {
+		if startError != nil {
+
+			publishInferenceEngineState(
+				engine,
+				protocol.InferenceEngineFailed,
+			)
+
+			if err := engine.close(); err != nil {
+				log.Printf("Engine startup cleanup: %v", err)
+				startedEngine = engine
+			}
+		}
+	}()
+
+	publishInferenceEngineState(
+		engine,
+		protocol.InferenceEngineLoading,
+	)
 
 	port, err := allocateInferencePort()
 
 	if err != nil {
-		return result, err
+		return nil, err
 	}
 
 	apiKey, err := generateInferenceAPIKey()
 
 	if err != nil {
-		return result, err
+		return nil, err
 	}
 
 	config := inferenceServerConfig{
@@ -221,7 +435,32 @@ func executeInference(
 	)
 
 	if err != nil {
-		return result, err
+		return nil, err
+	}
+
+	if request.BenchmarkProfile == "" {
+		slotDirectory, err := os.MkdirTemp(
+			"", "ai-cluster-slots-*",
+		)
+
+		if err != nil {
+			return nil, fmt.Errorf(
+				"create inference slot directory: %w",
+				err,
+			)
+		}
+
+		engine.slotDirectory = slotDirectory
+
+		args = append(args,
+			"--slot-save-path", slotDirectory,
+
+			"--no-cache-prompt",
+			"--cache-ram", "0",
+			"--no-cache-idle-slots",
+			"--cache-reuse", "0",
+			"--slots",
+		)
 	}
 
 	environment := inferenceProcessEnvironment(
@@ -235,10 +474,10 @@ func executeInference(
 	)
 
 	if err != nil {
-		return result, err
+		return nil, err
 	}
 
-	defer client.client.CloseIdleConnections()
+	engine.client = client
 
 	output := newInferenceOutputBuffer(
 		inferenceOutputLimit,
@@ -247,7 +486,7 @@ func executeInference(
 	startupStarted := time.Now()
 
 	process, err := startSupervisedInferenceProcess(
-		ctx,
+		engineCtx,
 		resources.ServerExecutable,
 		resources.RuntimeDirectory,
 		args,
@@ -256,32 +495,10 @@ func executeInference(
 	)
 
 	if err != nil {
-		return result, err
+		return nil, err
 	}
 
-	defer func() {
-		process.Stop()
-
-		select {
-		case <-process.Done():
-			log.Printf(
-				"Inference process stopped: PID=%d",
-				process.PID,
-			)
-
-		case <-time.After(15 * time.Second):
-			log.Printf(
-				"Inference process termination not confirmed: PID=%d",
-				process.PID,
-			)
-
-			if executionError == nil {
-				executionError = fmt.Errorf(
-					"inference resource cleanup not confirmed",
-				)
-			}
-		}
-	}()
+	engine.process = process
 
 	log.Printf(
 		"Inference process started: PID=%d | port=%d",
@@ -296,7 +513,7 @@ func executeInference(
 		modelID,
 	); err != nil {
 
-		return result, fmt.Errorf(
+		return nil, fmt.Errorf(
 			"inference engine readiness failed: %w",
 			err,
 		)
@@ -312,78 +529,50 @@ func executeInference(
 	)
 
 	if err := waitInferenceOffload(ctx, output, process.Done()); err != nil {
-		return result, err
+		return nil, err
 	}
 
 	modelBufferBytes, err := measureCUDAModelBuffer(output)
 
 	if err != nil {
-		return result, err
+		return nil, err
 	}
 
 	if modelBufferBytes > gpu.TotalBytes {
-		return result, fmt.Errorf("CUDA model allocation exceeds device capacity")
+		return nil, fmt.Errorf("CUDA model allocation exceeds device capacity")
 	}
 
 	kvBufferBytes, computeBufferBytes, err :=
 		measureAdditionalCUDABuffers(output)
 
 	if err != nil {
-		return result, err
+		return nil, err
 	}
 
 	if modelBufferBytes+kvBufferBytes+
 		computeBufferBytes > gpu.TotalBytes {
 
-		return result, fmt.Errorf(
+		return nil, fmt.Errorf(
 			"CUDA buffer allocations exceed device capacity",
 		)
 	}
 
-	generationCtx, generationCancel :=
-		context.WithTimeout(
-			ctx,
-			inferenceExecutionTimeout,
-		)
+	if request.BenchmarkProfile == "" {
+		if err := engine.client.clearRequestState(ctx); err != nil {
+			return nil, fmt.Errorf(
+				"inference isolation preflight failed: %w",
+				err,
+			)
+		}
 
-	defer generationCancel()
-
-	result, err = client.complete(
-		generationCtx,
-		modelID,
-		resources.Runtime.ID,
-		request,
-	)
-
-	if err != nil {
-		return result, err
+		log.Print("Inference isolation preflight verified")
 	}
 
-	result.StartupMS =
-		startupDuration.Milliseconds()
+	engine.modelBufferBytes = modelBufferBytes
+	engine.kvBufferBytes = kvBufferBytes
+	engine.computeBufferBytes = computeBufferBytes
+	engine.startupMS = startupDuration.Milliseconds()
+	engine.lastUsed = time.Now()
 
-	result.CUDAModelBufferBytes = modelBufferBytes
-	result.CUDAKVBufferBytes = kvBufferBytes
-	result.CUDAComputeBufferBytes = computeBufferBytes
-
-	result.GPUUUID = gpu.UUID
-	result.CUDADriverAPI = gpu.DriverAPI
-	result.VRAMTotalBytes = gpu.TotalBytes
-	result.VRAMFreeBeforeBytes = gpu.FreeBytes
-	result.VRAMEstimatedBytes = gpu.RequiredBytes
-	result.ModelCatalogSequence = catalogSequence
-
-	result.DurationMS =
-		time.Since(started).Milliseconds()
-
-	log.Printf(
-		"Inference completed: model=%s | GPU=%s | tokens=%d | tokens_per_second=%.2f | duration=%dms",
-		modelID,
-		gpu.Name,
-		result.GeneratedTokens,
-		result.TokensPerSecond,
-		result.DurationMS,
-	)
-
-	return result, nil
+	return engine, nil
 }

@@ -149,6 +149,17 @@ func validateInferenceJobResult(
 		return fmt.Errorf("incomplete inference GPU identity")
 	}
 
+	if output.EngineAgeMS < 0 ||
+		output.EngineAgeMS > 30*60*1000 {
+		return fmt.Errorf("invalid inference engine age")
+	}
+
+	if output.EngineReused &&
+		(output.StartupMS != 0 ||
+			output.EngineAgeMS <= 0) {
+		return fmt.Errorf("invalid warm inference metrics")
+	}
+
 	if err := validatePerformanceResult(
 		job, output,
 	); err != nil {

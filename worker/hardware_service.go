@@ -96,6 +96,8 @@ func (h *hardwareCache) snapshot() (
 
 	compute.Models = snapshotModelHealth()
 
+	compute.Engines = snapshotInferenceEngines()
+
 	return gpus, &compute
 }
 

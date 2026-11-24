@@ -215,6 +215,18 @@ func (n *NetworkManager) executeRemoteJob(
 		}
 	}
 
+	if job.Type == protocol.JobRuntimeProvision ||
+		job.Type == protocol.JobModelProvision {
+
+		if err := residentInference.Close(); err != nil {
+			log.Printf(
+				"Provisioning blocked by inference cleanup: %v",
+				err,
+			)
+			return
+		}
+	}
+
 	journal, err := loadJobJournal(dir, job.ID)
 
 	recovered := err == nil
