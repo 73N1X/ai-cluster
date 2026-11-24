@@ -3,7 +3,9 @@ package main
 import (
 	"ai-cluster/protocol"
 	"encoding/json"
+	"errors"
 	"io"
+	"log"
 	"net/http"
 	"time"
 )
@@ -47,9 +49,16 @@ func createInferenceJob(
 		return
 	}
 
-	if !telemetryNodeID.MatchString(
+	automatic := request.WorkerID == "auto"
+
+	if automatic && !automaticInferenceEnabled() {
+		apiError(w, 503, "automatic inference disabled")
+		return
+	}
+
+	if (!automatic && !telemetryNodeID.MatchString(
 		request.WorkerID,
-	) || request.ModelID == "" ||
+	)) || request.ModelID == "" ||
 		len(request.ModelID) > 128 {
 
 		apiError(w, 400, "invalid inference target")
@@ -60,6 +69,20 @@ func createInferenceJob(
 		request.Inference,
 	); err != nil {
 		apiError(w, 400, err.Error())
+		return
+	}
+
+	if automatic &&
+		(request.Inference.Backend != "" ||
+			request.Inference.RuntimeID != "" ||
+			request.Inference.GPUUUID != "" ||
+			request.Inference.BenchmarkProfile != "") {
+
+		apiError(
+			w, 400,
+			"automatic inference cannot specify device, backend, runtime or benchmark",
+		)
+
 		return
 	}
 
@@ -83,6 +106,41 @@ func createInferenceJob(
 	}
 
 	defer tx.Rollback()
+
+	var assignment *inferenceCandidate
+
+	if automatic {
+
+		candidate, err := selectAutomaticInference(
+			ctx,
+			tx,
+			request.ModelID,
+			masterModelCatalog.Sequence,
+			request.Inference,
+		)
+
+		if errors.Is(err, errNoInferenceCandidate) {
+			apiError(
+				w, 409,
+				"no eligible inference worker",
+			)
+			return
+		}
+
+		if err != nil {
+			apiError(w, 500, "scheduler error")
+			return
+		}
+
+		assignment = &candidate
+
+		request.WorkerID = candidate.WorkerID
+
+		request.Inference = inferenceCandidateRequest(
+			candidate,
+			request.Inference,
+		)
+	}
 
 	worker, err := loadJobNode(
 		ctx, tx, request.WorkerID,
@@ -183,6 +241,22 @@ func createInferenceJob(
 	if err := tx.Commit(); err != nil {
 		apiError(w, 500, "storage error")
 		return
+	}
+
+	if assignment != nil {
+
+		log.Printf(
+			"Automatic inference assigned: job=%s | worker=%s | gpu=%s | backend=%s | runtime=%s | physical=%s | resident=%t | measured=%t | estimated_ms=%.2f",
+			job.ID,
+			assignment.WorkerID,
+			assignment.GPUUUID,
+			assignment.Backend,
+			assignment.RuntimeID,
+			assignment.PhysicalKey,
+			assignment.Resident,
+			assignment.Measured,
+			assignment.EstimatedMS,
+		)
 	}
 
 	// Do not echo the user's prompt unnecessarily.
