@@ -51,6 +51,7 @@ func validateNetworkTelemetry(node *protocol.Node) error {
 		network.BenchmarkReady = false
 		network.Peers = nil
 		network.Throughput = nil
+		network.UpdatedAt = time.Now().UTC()
 		return nil
 	}
 

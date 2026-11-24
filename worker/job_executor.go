@@ -7,10 +7,12 @@ import (
 	"log"
 	"os"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
 var remoteJobs = make(chan protocol.Job, 1)
+var remoteExecutorReady atomic.Bool
 
 func validRemoteJob(
 	job protocol.Job,
@@ -324,6 +326,9 @@ func (n *NetworkManager) runRemoteJobs(
 			nodeID, dir, journal.Job,
 		)
 	}
+
+	remoteExecutorReady.Store(true)
+	defer remoteExecutorReady.Store(false)
 
 	log.Print("Remote job executor ready")
 

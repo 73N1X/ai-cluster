@@ -144,7 +144,7 @@ func workerCapabilities() *protocol.WorkerCapabilities {
 		ProtocolVersion: 1,
 		PrivateNetwork:  true,
 		TCPBenchmark:    true,
-		RemoteBenchmark: !benchmarkEnabled,
+		RemoteBenchmark: !benchmarkEnabled && remoteExecutorReady.Load(),
 		ComputeReady:    false,
 	}
 }
