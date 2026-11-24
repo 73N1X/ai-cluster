@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-const Version = "0.5.17-dev"
+const Version = "0.5.18-dev"
 
 func nodeID() string {
 	dir, err := os.UserConfigDir()
