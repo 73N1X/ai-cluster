@@ -48,11 +48,22 @@ func runUpdateService(
 
 		case <-timer.C:
 			if ready := os.Getenv("AI_CLUSTER_UPDATE_READY"); ready != "" {
-				if _, err := os.Stat(ready); err != nil {
+				completed := filepath.Join(
+					filepath.Dir(ready),
+					"installer.completed",
+				)
+
+				data, err := os.ReadFile(completed)
+
+				if err == nil && string(data) == Version {
+					_ = os.Unsetenv("AI_CLUSTER_UPDATE_READY")
+				} else {
 					timer.Reset(5 * time.Second)
 					continue
 				}
 			}
+
+			cleanupCompletedInstallers()
 
 			installed, err := processUpdate(ctx, dir)
 

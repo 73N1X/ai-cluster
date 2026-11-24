@@ -90,6 +90,16 @@ func launchUpdateInstaller(
 		return err
 	}
 
+	handedOff := false
+
+	defer func() {
+		if !handedOff {
+			if err := os.RemoveAll(dir); err != nil {
+				log.Printf("Installer staging cleanup: %v", err)
+			}
+		}
+	}()
+
 	helper := filepath.Join(dir, "installer.exe")
 	candidate := filepath.Join(dir, "candidate.exe")
 
@@ -140,6 +150,7 @@ func launchUpdateInstaller(
 		if _, err := os.Stat(
 			filepath.Join(dir, "installer.ready"),
 		); err == nil {
+			handedOff = true
 			return cmd.Process.Release()
 		}
 
@@ -296,10 +307,20 @@ func applyWorkerUpdate() error {
 		case <-ticker.C:
 			if data, err := os.ReadFile(ready); err == nil &&
 				strings.TrimSpace(string(data)) == m.Version {
-				log.Printf(
-					"Update successful: %s",
-					m.Version,
-				)
+				if err := os.WriteFile(
+					filepath.Join(dir, "installer.completed"),
+					[]byte(m.Version),
+					0600,
+				); err != nil {
+					log.Printf("Installer completion marker: %v", err)
+				}
+
+				if err := os.Remove(backup); err != nil &&
+					!os.IsNotExist(err) {
+					log.Printf("Previous binary cleanup: %v", err)
+				}
+
+				log.Printf("Update successful: %s", m.Version)
 				return nil
 			}
 		}
