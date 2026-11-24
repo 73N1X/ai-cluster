@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-const Version = "0.2.0"
+const Version = "0.3.0"
 const NodeTimeout = 20 * time.Second
 
 var (
@@ -200,6 +200,10 @@ func main() {
 	defer db.Close()
 
 	mux := http.NewServeMux()
+
+	if err := initDashboard(mux); err != nil {
+		log.Fatal(err)
+	}
 
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		respond(w, 200, map[string]any{
