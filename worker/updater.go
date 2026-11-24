@@ -32,8 +32,23 @@ var updateVersionPattern = regexp.MustCompile(
 	`^[0-9]+\.[0-9]+\.[0-9]+(-dev)?$`,
 )
 
+func newUpdateTransport() *http.Transport {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+
+	transport.Protocols = new(http.Protocols)
+	transport.Protocols.SetHTTP1(true)
+	transport.Protocols.SetHTTP2(false)
+
+	transport.ForceAttemptHTTP2 = false
+	transport.ResponseHeaderTimeout = 20 * time.Second
+	transport.DisableKeepAlives = true
+
+	return transport
+}
+
 var updateClient = &http.Client{
-	Timeout: 30 * time.Minute,
+	Transport: newUpdateTransport(),
+	Timeout:   30 * time.Minute,
 	CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	},
