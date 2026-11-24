@@ -22,6 +22,7 @@ func initJobStorage() error {
             result TEXT,
             finished_at INTEGER,
             model_id TEXT NOT NULL DEFAULT '',
+inference_request TEXT NOT NULL DEFAULT '',
 runtime_id TEXT NOT NULL DEFAULT '',
             catalog_sequence INTEGER NOT NULL DEFAULT 0,
 
@@ -163,6 +164,10 @@ func migrateRuntimeJobColumns() error {
 		name      string
 		statement string
 	}{
+		{
+			"inference_request",
+			"ALTER TABLE jobs ADD COLUMN inference_request TEXT NOT NULL DEFAULT ''",
+		},
 		{
 			"model_id",
 			"ALTER TABLE jobs ADD COLUMN model_id TEXT NOT NULL DEFAULT ''",

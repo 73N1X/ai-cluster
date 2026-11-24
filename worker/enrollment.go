@@ -139,7 +139,13 @@ func main() {
 	}
 	hardware := startHardwareService(ctx, dir)
 
-	go runUpdateService(ctx, dir, stop)
+	updateWake := make(chan struct{}, 1)
+
+	go runUpdateService(ctx, dir, stop, updateWake)
+
+	go runWorkerControl(
+		ctx, master, token, id, updateWake,
+	)
 
 	log.Printf("AI Cluster Worker v%s | %s | %s | %s", Version, id, hostname, master)
 	ticker := time.NewTicker(5 * time.Second)

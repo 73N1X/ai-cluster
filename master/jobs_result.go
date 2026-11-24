@@ -23,7 +23,7 @@ func submitJobResult(
 
 	var result protocol.JobResult
 
-	r.Body = http.MaxBytesReader(w, r.Body, 16384)
+	r.Body = http.MaxBytesReader(w, r.Body, 65536)
 
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
@@ -46,7 +46,7 @@ func submitJobResult(
 
 	switch result.Status {
 	case protocol.JobRunning:
-		if result.Throughput != nil || result.Runtime != nil || result.Model != nil || result.Error != "" {
+		if result.Throughput != nil || result.Runtime != nil || result.Model != nil || result.Inference != nil || result.Error != "" {
 			apiError(w, 400, "invalid running state")
 			return
 		}
@@ -94,6 +94,12 @@ func submitJobResult(
 		return
 	}
 
+	if job.Type != protocol.JobInference &&
+		result.Inference != nil {
+		apiError(w, 400, "unexpected inference result")
+		return
+	}
+
 	switch job.Type {
 
 	case protocol.JobBenchmark:
@@ -122,6 +128,22 @@ func submitJobResult(
 
 	case protocol.JobModelProvision:
 		if err := validateModelJobResult(
+			job, &result,
+		); err != nil {
+			apiError(w, 400, err.Error())
+			return
+		}
+
+	case protocol.JobInference:
+
+		if err := loadInferenceRequest(
+			ctx, tx, job,
+		); err != nil {
+			apiError(w, 500, "storage error")
+			return
+		}
+
+		if err := validateInferenceJobResult(
 			job, &result,
 		); err != nil {
 			apiError(w, 400, err.Error())

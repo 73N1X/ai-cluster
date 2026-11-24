@@ -9,6 +9,7 @@ const (
 	JobBenchmark        JobType = "benchmark_tcp"
 	JobRuntimeProvision JobType = "runtime_provision"
 	JobModelProvision   JobType = "model_provision"
+	JobInference        JobType = "inference"
 )
 
 const (
@@ -21,20 +22,22 @@ const (
 )
 
 type Job struct {
-	ModelID         string    `json:"model_id,omitempty"`
-	RuntimeID       string    `json:"runtime_id,omitempty"`
-	CatalogSequence uint64    `json:"catalog_sequence,omitempty"`
-	ID              string    `json:"id"`
-	Type            JobType   `json:"type"`
-	Status          JobStatus `json:"status"`
-	WorkerID        string    `json:"worker_id"`
-	TargetNodeID    string    `json:"target_node_id"`
+	Inference       *InferenceRequest `json:"inference,omitempty"`
+	ModelID         string            `json:"model_id,omitempty"`
+	RuntimeID       string            `json:"runtime_id,omitempty"`
+	CatalogSequence uint64            `json:"catalog_sequence,omitempty"`
+	ID              string            `json:"id"`
+	Type            JobType           `json:"type"`
+	Status          JobStatus         `json:"status"`
+	WorkerID        string            `json:"worker_id"`
+	TargetNodeID    string            `json:"target_node_id"`
 
 	CreatedAt time.Time `json:"created_at"`
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
 type JobResult struct {
+	Inference  *InferenceResult        `json:"inference,omitempty"`
 	Model      *ModelProvisionResult   `json:"model,omitempty"`
 	Runtime    *RuntimeProvisionResult `json:"runtime,omitempty"`
 	JobID      string                  `json:"job_id"`

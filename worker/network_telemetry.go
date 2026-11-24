@@ -146,6 +146,10 @@ func workerCapabilities() *protocol.WorkerCapabilities {
 			runtime.GOARCH == "amd64" &&
 			!benchmarkEnabled &&
 			remoteExecutorReady.Load(),
+		InferenceExecution: runtime.GOOS == "windows" &&
+			runtime.GOARCH == "amd64" &&
+			!benchmarkEnabled &&
+			remoteExecutorReady.Load(),
 
 		RuntimeProvision: runtime.GOOS == "windows" &&
 			runtime.GOARCH == "amd64" &&

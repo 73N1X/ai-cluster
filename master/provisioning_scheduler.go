@@ -220,7 +220,7 @@ func scheduleRuntimeProvision(
 	err = tx.QueryRowContext(ctx, `
         SELECT COUNT(*)
         FROM jobs
-        
+
         WHERE type IN (
             'runtime_provision',
             'model_provision'

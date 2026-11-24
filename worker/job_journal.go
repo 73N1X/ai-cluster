@@ -5,9 +5,12 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 )
+
+const maxJobJournalBytes = 128 * 1024
 
 type jobJournal struct {
 	Job    protocol.Job        `json:"job"`
@@ -38,6 +41,10 @@ func saveJobJournal(dir string, journal jobJournal) error {
 	data, err := json.Marshal(journal)
 	if err != nil {
 		return err
+	}
+
+	if len(data) > maxJobJournalBytes {
+		return fmt.Errorf("job journal too large")
 	}
 
 	file, err := os.CreateTemp(dir, ".job-*.tmp")
@@ -71,12 +78,36 @@ func loadJobJournal(dir, id string) (*jobJournal, error) {
 		return nil, fmt.Errorf("invalid job identity")
 	}
 
-	data, err := os.ReadFile(jobJournalPath(dir, id))
+	path := jobJournalPath(dir, id)
+
+	info, err := os.Lstat(path)
+
 	if err != nil {
 		return nil, err
 	}
 
-	if len(data) > 32768 {
+	if !info.Mode().IsRegular() ||
+		info.Size() <= 0 ||
+		info.Size() > maxJobJournalBytes {
+		return nil, fmt.Errorf("invalid job journal file")
+	}
+
+	file, err := os.Open(path)
+
+	if err != nil {
+		return nil, err
+	}
+
+	defer file.Close()
+
+	data, err := io.ReadAll(
+		io.LimitReader(file, maxJobJournalBytes+1),
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	if len(data) > maxJobJournalBytes {
 		return nil, fmt.Errorf("job journal too large")
 	}
 

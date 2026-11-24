@@ -31,6 +31,7 @@ func runUpdateService(
 	ctx context.Context,
 	dir string,
 	stop context.CancelFunc,
+	wake <-chan struct{},
 ) {
 	if runtime.GOOS != "windows" {
 		return
@@ -47,60 +48,73 @@ func runUpdateService(
 			return
 
 		case <-timer.C:
-			if ready := os.Getenv("AI_CLUSTER_UPDATE_READY"); ready != "" {
-				completed := filepath.Join(
-					filepath.Dir(ready),
-					"installer.completed",
-				)
+		case <-wake:
+		}
 
-				data, err := os.ReadFile(completed)
-
-				if err == nil && string(data) == Version {
-					_ = os.Unsetenv("AI_CLUSTER_UPDATE_READY")
-				} else {
-					timer.Reset(5 * time.Second)
-					continue
-				}
+		if !timer.Stop() {
+			select {
+			case <-timer.C:
+			default:
 			}
+		}
 
-			cleanupCompletedInstallers()
+		if ready := os.Getenv("AI_CLUSTER_UPDATE_READY"); ready != "" {
+			completed := filepath.Join(
+				filepath.Dir(ready),
+				"installer.completed",
+			)
 
-			if !maintenanceGate.TryLock() {
-				timer.Reset(30 * time.Second)
+			data, err := os.ReadFile(completed)
+
+			if err == nil && string(data) == Version {
+				_ = os.Unsetenv("AI_CLUSTER_UPDATE_READY")
+			} else {
+				timer.Reset(5 * time.Second)
 				continue
 			}
+		}
 
-			installed, err := processUpdate(ctx, dir)
+		cleanupCompletedInstallers()
 
-			if installed {
-				stop()
-			}
+		if !maintenanceGate.TryLock() {
+			timer.Reset(2 * time.Second)
+			continue
+		}
 
-			maintenanceGate.Unlock()
+		installed, err := processUpdate(ctx, dir)
 
-			if ctx.Err() != nil {
-				return
-			}
+		if installed {
+			stop()
+		}
 
-			if installed {
-				log.Print("Installer ready; shutting down Worker")
-				stop()
-				return
-			}
+		maintenanceGate.Unlock()
 
-			if err != nil {
-				backoff = nextUpdateBackoff(backoff)
+		if ctx.Err() != nil {
+			return
+		}
 
-				log.Printf(
-					"Update attempt failed: %v | Retry in %s",
-					err, backoff,
-				)
+		if installed {
+			log.Print("Installer ready; shutting down Worker")
+			stop()
+			return
+		}
 
-				timer.Reset(backoff)
-				continue
-			}
+		if err != nil {
+			backoff = nextUpdateBackoff(backoff)
 
-			backoff = 0
+			log.Printf(
+				"Update attempt failed: %v | Retry in %s",
+				err, backoff,
+			)
+
+			timer.Reset(backoff)
+			continue
+		}
+
+		backoff = 0
+		if updateChannel == "dev" {
+			timer.Reset(30 * time.Second)
+		} else {
 			timer.Reset(updateCheckInterval)
 		}
 	}

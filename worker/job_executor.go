@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -22,6 +23,11 @@ func validRemoteJob(
 		job.Status != protocol.JobDispatched ||
 		job.WorkerID != nodeID ||
 		!time.Now().Before(job.ExpiresAt) {
+		return false
+	}
+
+	if job.Type != protocol.JobInference &&
+		job.Inference != nil {
 		return false
 	}
 
@@ -52,6 +58,16 @@ func validRemoteJob(
 			job.CatalogSequence > 0 &&
 			job.ExpiresAt.Sub(job.CreatedAt) > 0 &&
 			job.ExpiresAt.Sub(job.CreatedAt) <= 12*time.Hour
+
+	case protocol.JobInference:
+		return job.TargetNodeID == nodeID &&
+			job.RuntimeID == "" &&
+			modelIDPattern.MatchString(job.ModelID) &&
+			safeRuntimeFilename(job.ModelID) &&
+			job.CatalogSequence > 0 &&
+			job.ExpiresAt.Sub(job.CreatedAt) > 0 &&
+			job.ExpiresAt.Sub(job.CreatedAt) <= 12*time.Minute &&
+			protocol.ValidateInferenceRequest(job.Inference) == nil
 
 	default:
 		return false
@@ -189,7 +205,8 @@ func (n *NetworkManager) executeRemoteJob(
 	defer cancel()
 
 	if job.Type == protocol.JobRuntimeProvision ||
-		job.Type == protocol.JobModelProvision {
+		job.Type == protocol.JobModelProvision ||
+		job.Type == protocol.JobInference {
 		maintenanceGate.Lock()
 		defer maintenanceGate.Unlock()
 
@@ -213,6 +230,11 @@ func (n *NetworkManager) executeRemoteJob(
 			journal.Job.Type != job.Type ||
 			journal.Job.RuntimeID != job.RuntimeID ||
 			journal.Job.ModelID != job.ModelID ||
+			!reflect.DeepEqual(
+				journal.Job.Inference,
+				job.Inference,
+			) ||
+
 			journal.Job.CatalogSequence != job.CatalogSequence ||
 			!journal.Job.CreatedAt.Equal(job.CreatedAt) ||
 			!journal.Job.ExpiresAt.Equal(job.ExpiresAt) {
@@ -323,6 +345,50 @@ func (n *NetworkManager) executeRemoteJob(
 				"Model provisioning interrupted; journal retained",
 			)
 			return
+		}
+
+	} else if job.Type == protocol.JobInference {
+
+		if recovered {
+			result.Error = "Worker interrupted before inference completion"
+
+		} else if time.Until(job.ExpiresAt) < time.Minute {
+			result.Error = "Insufficient inference execution time"
+
+		} else {
+
+			log.Printf(
+				"Inference job running: %s | model=%s",
+				job.ID,
+				job.ModelID,
+			)
+
+			executionDeadline := job.ExpiresAt.Add(
+				-30 * time.Second,
+			)
+
+			executionCtx, executionCancel :=
+				context.WithDeadline(
+					ctx,
+					executionDeadline,
+				)
+
+			inferenceResult, err := executeInference(
+				executionCtx,
+				configDir,
+				job.ModelID,
+				job.CatalogSequence,
+				job.Inference,
+			)
+
+			executionCancel()
+
+			if err != nil {
+				result.Error = err.Error()
+			} else {
+				result.Inference = &inferenceResult
+				result.Status = protocol.JobCompleted
+			}
 		}
 
 	} else if recovered {

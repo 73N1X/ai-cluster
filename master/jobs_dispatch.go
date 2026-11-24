@@ -16,7 +16,8 @@ func dispatchJob(
 
 	if !benchmarkNodeReady(&node, true) &&
 		!runtimeNodeReady(&node) &&
-		!modelNodeReady(&node) {
+		!modelNodeReady(&node) &&
+		!inferenceNodeReady(&node) {
 		return nil, nil
 	}
 
@@ -99,6 +100,19 @@ func dispatchJob(
 				job.ModelID,
 				job.CatalogSequence,
 			) ||
+			time.Until(job.ExpiresAt) < 2*time.Minute {
+			return nil, nil
+		}
+
+	case protocol.JobInference:
+
+		if err := loadInferenceRequest(
+			ctx, tx, job,
+		); err != nil {
+			return nil, err
+		}
+
+		if !inferenceJobCompatible(&node, job) ||
 			time.Until(job.ExpiresAt) < 2*time.Minute {
 			return nil, nil
 		}
