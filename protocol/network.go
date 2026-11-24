@@ -3,11 +3,12 @@ package protocol
 import "time"
 
 type WorkerCapabilities struct {
-	ProtocolVersion int  `json:"protocol_version"`
-	PrivateNetwork  bool `json:"private_network"`
-	TCPBenchmark    bool `json:"tcp_benchmark"`
-	RemoteBenchmark bool `json:"remote_benchmark"`
-	ComputeReady    bool `json:"compute_ready"`
+	RuntimeProvision bool `json:"runtime_provision,omitempty"`
+	ProtocolVersion  int  `json:"protocol_version"`
+	PrivateNetwork   bool `json:"private_network"`
+	TCPBenchmark     bool `json:"tcp_benchmark"`
+	RemoteBenchmark  bool `json:"remote_benchmark"`
+	ComputeReady     bool `json:"compute_ready"`
 }
 
 type NetworkTelemetry struct {

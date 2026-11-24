@@ -60,7 +60,7 @@ func saveJobJournal(dir string, journal jobJournal) error {
 		return err
 	}
 
-	return os.Rename(
+	return replaceRuntimeCatalogState(
 		file.Name(),
 		jobJournalPath(dir, journal.Job.ID),
 	)

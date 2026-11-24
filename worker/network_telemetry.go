@@ -2,6 +2,7 @@ package main
 
 import (
 	"ai-cluster/protocol"
+	"runtime"
 	"sort"
 	"sync"
 	"time"
@@ -141,6 +142,11 @@ func snapshotNetworkTelemetry() *protocol.NetworkTelemetry {
 
 func workerCapabilities() *protocol.WorkerCapabilities {
 	return &protocol.WorkerCapabilities{
+		RuntimeProvision: runtime.GOOS == "windows" &&
+			runtime.GOARCH == "amd64" &&
+			!benchmarkEnabled &&
+			remoteExecutorReady.Load(),
+
 		ProtocolVersion: 1,
 		PrivateNetwork:  true,
 		TCPBenchmark:    true,

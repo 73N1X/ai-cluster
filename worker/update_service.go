@@ -65,7 +65,18 @@ func runUpdateService(
 
 			cleanupCompletedInstallers()
 
+			if !maintenanceGate.TryLock() {
+				timer.Reset(30 * time.Second)
+				continue
+			}
+
 			installed, err := processUpdate(ctx, dir)
+
+			if installed {
+				stop()
+			}
+
+			maintenanceGate.Unlock()
 
 			if ctx.Err() != nil {
 				return

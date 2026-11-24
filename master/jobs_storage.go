@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"time"
 )
 
@@ -20,6 +21,9 @@ func initJobStorage() error {
             expires_at INTEGER NOT NULL,
             result TEXT,
             finished_at INTEGER,
+            runtime_id TEXT NOT NULL DEFAULT '',
+            catalog_sequence INTEGER NOT NULL DEFAULT 0,
+
             FOREIGN KEY(worker_id) REFERENCES nodes(id),
             FOREIGN KEY(target_node_id) REFERENCES nodes(id)
         )`,
@@ -36,6 +40,10 @@ func initJobStorage() error {
 		if _, err := db.Exec(statement); err != nil {
 			return err
 		}
+	}
+
+	if err := migrateRuntimeJobColumns(); err != nil {
+		return err
 	}
 
 	return nil
@@ -68,6 +76,8 @@ func scanJob(row interface {
 		&job.TargetNodeID,
 		&created,
 		&expires,
+		&job.RuntimeID,
+		&job.CatalogSequence,
 	)
 
 	if err != nil {
@@ -109,4 +119,79 @@ func loadJobNode(
 	node.LastSeen = time.Unix(lastSeen, 0).UTC()
 
 	return &node, nil
+}
+
+func migrateRuntimeJobColumns() error {
+	rows, err := db.Query("PRAGMA table_info(jobs)")
+
+	if err != nil {
+		return err
+	}
+
+	columns := make(map[string]bool)
+
+	for rows.Next() {
+		var cid, notNull, primaryKey int
+		var name, columnType string
+		var defaultValue sql.NullString
+
+		if err := rows.Scan(
+			&cid,
+			&name,
+			&columnType,
+			&notNull,
+			&defaultValue,
+			&primaryKey,
+		); err != nil {
+			rows.Close()
+			return err
+		}
+
+		columns[name] = true
+	}
+
+	err = rows.Err()
+	rows.Close()
+
+	if err != nil {
+		return err
+	}
+
+	migrations := []struct {
+		name      string
+		statement string
+	}{
+		{
+			"runtime_id",
+			"ALTER TABLE jobs ADD COLUMN runtime_id TEXT NOT NULL DEFAULT ''",
+		},
+		{
+			"catalog_sequence",
+			"ALTER TABLE jobs ADD COLUMN catalog_sequence INTEGER NOT NULL DEFAULT 0",
+		},
+	}
+
+	tx, err := db.Begin()
+
+	if err != nil {
+		return err
+	}
+
+	defer tx.Rollback()
+
+	for _, migration := range migrations {
+		if columns[migration.name] {
+			continue
+		}
+
+		if _, err := tx.Exec(migration.statement); err != nil {
+			return fmt.Errorf(
+				"job migration %s: %w",
+				migration.name,
+				err,
+			)
+		}
+	}
+
+	return tx.Commit()
 }

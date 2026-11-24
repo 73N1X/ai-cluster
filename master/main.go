@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-const Version = "0.5.0-dev"
+const Version = "0.5.1-dev"
 const NodeTimeout = 20 * time.Second
 
 var (
@@ -226,6 +226,7 @@ func main() {
 
 	mux.HandleFunc("POST /api/v1/admin/jobs/benchmark", auth(createBenchmarkJob))
 	mux.HandleFunc("GET /api/v1/admin/jobs", auth(listJobs))
+	mux.HandleFunc("POST /api/v1/admin/jobs/runtime", auth(createRuntimeJob))
 
 	mux.HandleFunc("POST /api/v1/admin/nodes/revoke", auth(revokeNode))
 	mux.HandleFunc("POST /api/v1/nodes/enroll", enrollNode)

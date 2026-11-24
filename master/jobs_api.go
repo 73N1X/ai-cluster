@@ -175,7 +175,8 @@ func listJobs(
 	rows, err := db.QueryContext(r.Context(), `
         SELECT id, type, status, worker_id,
                target_node_id, created_at, expires_at,
-               COALESCE(result, '')
+               runtime_id, catalog_sequence,
+ COALESCE(result, '')
         FROM jobs
         ORDER BY created_at DESC
         LIMIT 100
@@ -208,6 +209,9 @@ func listJobs(
 			&record.TargetNodeID,
 			&created,
 			&expires,
+			&record.RuntimeID,
+			&record.CatalogSequence,
+
 			&payload,
 		)
 

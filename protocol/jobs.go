@@ -6,7 +6,8 @@ type JobType string
 type JobStatus string
 
 const (
-	JobBenchmark JobType = "benchmark_tcp"
+	JobBenchmark        JobType = "benchmark_tcp"
+	JobRuntimeProvision JobType = "runtime_provision"
 )
 
 const (
@@ -19,21 +20,24 @@ const (
 )
 
 type Job struct {
-	ID           string    `json:"id"`
-	Type         JobType   `json:"type"`
-	Status       JobStatus `json:"status"`
-	WorkerID     string    `json:"worker_id"`
-	TargetNodeID string    `json:"target_node_id"`
+	RuntimeID       string    `json:"runtime_id,omitempty"`
+	CatalogSequence uint64    `json:"catalog_sequence,omitempty"`
+	ID              string    `json:"id"`
+	Type            JobType   `json:"type"`
+	Status          JobStatus `json:"status"`
+	WorkerID        string    `json:"worker_id"`
+	TargetNodeID    string    `json:"target_node_id"`
 
 	CreatedAt time.Time `json:"created_at"`
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
 type JobResult struct {
-	JobID      string                 `json:"job_id"`
-	Status     JobStatus              `json:"status"`
-	Throughput *ThroughputMeasurement `json:"throughput,omitempty"`
-	Error      string                 `json:"error,omitempty"`
+	Runtime    *RuntimeProvisionResult `json:"runtime,omitempty"`
+	JobID      string                  `json:"job_id"`
+	Status     JobStatus               `json:"status"`
+	Throughput *ThroughputMeasurement  `json:"throughput,omitempty"`
+	Error      string                  `json:"error,omitempty"`
 }
 
 type HeartbeatResponse struct {

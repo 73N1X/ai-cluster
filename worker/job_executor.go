@@ -18,15 +18,33 @@ func validRemoteJob(
 	job protocol.Job,
 	nodeID string,
 ) bool {
-	return validSecret(job.ID) &&
-		job.Type == protocol.JobBenchmark &&
-		job.Status == protocol.JobDispatched &&
-		job.WorkerID == nodeID &&
-		job.TargetNodeID != nodeID &&
-		workerHostname.MatchString(
-			"cluster-"+job.TargetNodeID,
-		) &&
-		time.Now().Before(job.ExpiresAt)
+	if !validSecret(job.ID) ||
+		job.Status != protocol.JobDispatched ||
+		job.WorkerID != nodeID ||
+		!time.Now().Before(job.ExpiresAt) {
+		return false
+	}
+
+	switch job.Type {
+
+	case protocol.JobBenchmark:
+		return job.TargetNodeID != nodeID &&
+			job.RuntimeID == "" &&
+			job.CatalogSequence == 0 &&
+			workerHostname.MatchString(
+				"cluster-"+job.TargetNodeID,
+			)
+
+	case protocol.JobRuntimeProvision:
+		return job.TargetNodeID == nodeID &&
+			safeRuntimeFilename(job.RuntimeID) &&
+			job.CatalogSequence > 0 &&
+			job.ExpiresAt.Sub(job.CreatedAt) > 0 &&
+			job.ExpiresAt.Sub(job.CreatedAt) <= 2*time.Hour
+
+	default:
+		return false
+	}
 }
 
 func offerRemoteJob(job *protocol.Job, nodeID string) {
@@ -147,6 +165,7 @@ func (n *NetworkManager) resolveJobTarget(
 func (n *NetworkManager) executeRemoteJob(
 	ctx context.Context,
 	master, token, nodeID, dir string,
+	configDir string,
 	job protocol.Job,
 ) {
 	if !validRemoteJob(job, nodeID) {
@@ -157,6 +176,15 @@ func (n *NetworkManager) executeRemoteJob(
 		ctx, job.ExpiresAt,
 	)
 	defer cancel()
+
+	if job.Type == protocol.JobRuntimeProvision {
+		maintenanceGate.Lock()
+		defer maintenanceGate.Unlock()
+
+		if ctx.Err() != nil {
+			return
+		}
+	}
 
 	journal, err := loadJobJournal(dir, job.ID)
 
@@ -170,7 +198,11 @@ func (n *NetworkManager) executeRemoteJob(
 	if recovered {
 		if journal.Job.WorkerID != job.WorkerID ||
 			journal.Job.TargetNodeID != job.TargetNodeID ||
-			journal.Job.Type != job.Type {
+			journal.Job.Type != job.Type ||
+			journal.Job.RuntimeID != job.RuntimeID ||
+			journal.Job.CatalogSequence != job.CatalogSequence ||
+			!journal.Job.CreatedAt.Equal(job.CreatedAt) ||
+			!journal.Job.ExpiresAt.Equal(job.ExpiresAt) {
 			log.Print("Job identity conflict")
 			return
 		}
@@ -216,7 +248,39 @@ func (n *NetworkManager) executeRemoteJob(
 		Status: protocol.JobFailed,
 	}
 
-	if recovered {
+	if job.Type == protocol.JobRuntimeProvision {
+
+		log.Printf(
+			"Runtime job running: %s | runtime=%s | sequence=%d | recovered=%t",
+			job.ID,
+			job.RuntimeID,
+			job.CatalogSequence,
+			recovered,
+		)
+
+		runtimeResult, err := provisionRuntime(
+			ctx,
+			job.RuntimeID,
+			job.CatalogSequence,
+			configDir,
+		)
+
+		result.Runtime = &runtimeResult
+
+		if err != nil {
+			result.Error = err.Error()
+		} else {
+			result.Status = protocol.JobCompleted
+		}
+
+		// Preserve the unfinished journal if the Worker
+		// is shutting down. Recovery can reuse the cache.
+		if ctx.Err() != nil {
+			log.Print("Runtime provisioning interrupted; journal retained")
+			return
+		}
+
+	} else if recovered {
 		result.Error = "Worker interrupted before job completion"
 	} else {
 		address, err := n.resolveJobTarget(
@@ -323,7 +387,7 @@ func (n *NetworkManager) runRemoteJobs(
 
 		n.executeRemoteJob(
 			ctx, master, token,
-			nodeID, dir, journal.Job,
+			nodeID, dir, configDir, journal.Job,
 		)
 	}
 
@@ -340,7 +404,7 @@ func (n *NetworkManager) runRemoteJobs(
 		case job := <-remoteJobs:
 			n.executeRemoteJob(
 				ctx, master, token,
-				nodeID, dir, job,
+				nodeID, dir, configDir, job,
 			)
 		}
 	}

@@ -14,7 +14,8 @@ func dispatchJob(
 	credentialHash string,
 ) (*protocol.Job, error) {
 
-	if !benchmarkNodeReady(&node, true) {
+	if !benchmarkNodeReady(&node, true) &&
+		!runtimeNodeReady(&node) {
 		return nil, nil
 	}
 
@@ -33,7 +34,8 @@ func dispatchJob(
 
 	job, err := scanJob(tx.QueryRowContext(ctx, `
         SELECT j.id, j.type, j.status, j.worker_id,
-               j.target_node_id, j.created_at, j.expires_at
+               j.target_node_id, j.created_at, j.expires_at,
+ j.runtime_id, j.catalog_sequence
         FROM jobs j
         JOIN nodes n ON n.id = j.worker_id
         WHERE j.worker_id = ?
@@ -53,24 +55,40 @@ func dispatchJob(
 		return nil, err
 	}
 
-	// Allow sufficient time for both transfer directions.
-	if time.Until(job.ExpiresAt) < 140*time.Second {
-		return nil, nil
-	}
+	switch job.Type {
 
-	target, err := loadJobNode(
-		ctx, tx, job.TargetNodeID,
-	)
+	case protocol.JobBenchmark:
+		if !benchmarkNodeReady(&node, true) ||
+			time.Until(job.ExpiresAt) < 140*time.Second {
+			return nil, nil
+		}
 
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
+		target, err := loadJobNode(
+			ctx, tx, job.TargetNodeID,
+		)
 
-	if err != nil {
-		return nil, err
-	}
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
 
-	if !benchmarkNodeReady(target, false) {
+		if err != nil {
+			return nil, err
+		}
+
+		if !benchmarkNodeReady(target, false) {
+			return nil, nil
+		}
+
+	case protocol.JobRuntimeProvision:
+		if !runtimeNodeReady(&node) ||
+			job.TargetNodeID != node.ID ||
+			job.RuntimeID != authorizedRuntimeID ||
+			job.CatalogSequence != authorizedRuntimeCatalogSequence ||
+			time.Until(job.ExpiresAt) < 2*time.Minute {
+			return nil, nil
+		}
+
+	default:
 		return nil, nil
 	}
 
