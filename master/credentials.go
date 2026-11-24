@@ -96,6 +96,10 @@ func enrollNode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err := validateComputeTelemetry(&node); err != nil {
+		node.Compute = nil
+	}
+
 	credential, err := generateSecret()
 	if err != nil {
 		apiError(w, 500, "secret generation failed")
@@ -207,6 +211,10 @@ func authenticatedHeartbeat(
 	node, ok := decodeNode(w, r)
 	if !ok {
 		return
+	}
+
+	if err := validateComputeTelemetry(&node); err != nil {
+		node.Compute = nil
 	}
 
 	hash := hashSecret(credential)

@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-const Version = "0.4.11-dev"
+const Version = "0.5.0-dev"
 
 func nodeID() string {
 	dir, err := os.UserConfigDir()
@@ -56,31 +56,48 @@ func nodeID() string {
 }
 
 func detectNVIDIAGPUs() []protocol.GPU {
-	gpus := make([]protocol.GPU, 0)
-
 	ctx, cancel := context.WithTimeout(
 		context.Background(), 4*time.Second,
 	)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx,
+	output, err := exec.CommandContext(
+		ctx,
 		"nvidia-smi",
-		"--query-gpu=name,memory.total,memory.free",
+		"--query-gpu=name,memory.total,memory.free,uuid,driver_version,compute_cap",
 		"--format=csv,noheader,nounits",
-	)
-
-	output, err := cmd.Output()
+	).Output()
 
 	if err != nil {
-		return gpus
+		fallback, stop := context.WithTimeout(
+			context.Background(), 4*time.Second,
+		)
+		defer stop()
+
+		output, err = exec.CommandContext(
+			fallback,
+			"nvidia-smi",
+			"--query-gpu=name,memory.total,memory.free",
+			"--format=csv,noheader,nounits",
+		).Output()
 	}
 
+	if err != nil {
+		return nil
+	}
+
+	return parseNVIDIAGPUs(string(output))
+}
+
+func parseNVIDIAGPUs(output string) []protocol.GPU {
+	gpus := make([]protocol.GPU, 0)
+
 	for _, line := range strings.Split(
-		strings.TrimSpace(string(output)), "\n",
+		strings.TrimSpace(output), "\\n",
 	) {
 		parts := strings.Split(line, ",")
 
-		if len(parts) != 3 {
+		if len(parts) != 3 && len(parts) != 6 {
 			continue
 		}
 
@@ -92,17 +109,26 @@ func detectNVIDIAGPUs() []protocol.GPU {
 			strings.TrimSpace(parts[2]), 10, 64,
 		)
 
-		if err1 != nil || err2 != nil || free > total {
+		if err1 != nil || err2 != nil ||
+			total == 0 || free > total {
 			continue
 		}
 
-		gpus = append(gpus, protocol.GPU{
+		gpu := protocol.GPU{
 			Name:        strings.TrimSpace(parts[0]),
 			Vendor:      "NVIDIA",
 			Backend:     "CUDA",
 			VRAMTotalMB: total,
 			VRAMFreeMB:  free,
-		})
+		}
+
+		if len(parts) == 6 {
+			gpu.UUID = strings.TrimSpace(parts[3])
+			gpu.DriverVersion = strings.TrimSpace(parts[4])
+			gpu.ComputeCapability = strings.TrimSpace(parts[5])
+		}
+
+		gpus = append(gpus, gpu)
 	}
 
 	return gpus

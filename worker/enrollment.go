@@ -55,6 +55,10 @@ func post(ctx context.Context, master, token, endpoint string, node any, expecte
 var defaultMaster = "https://clusternode.prestapp.xyz"
 
 func main() {
+	if handleComputeProbeMode() {
+		return
+	}
+
 	if handleUpdateMode() {
 		return
 	}
@@ -133,6 +137,8 @@ func main() {
 	} else if *invite {
 		log.Print("Existing credential retained; invitation not requested")
 	}
+	hardware := startHardwareService(ctx, dir)
+
 	go runUpdateService(ctx, dir, stop)
 
 	log.Printf("AI Cluster Worker v%s | %s | %s | %s", Version, id, hostname, master)
@@ -149,19 +155,13 @@ func main() {
 		}
 	}()
 
-	nextProbe := time.Time{}
 	for {
 		if ctx.Err() != nil {
 			break
 		}
-		if time.Now().After(nextProbe) {
-			node.GPUs = detectGPUs()
-			node.Available = len(node.GPUs) > 0
-			nextProbe = time.Now().Add(30 * time.Second)
-			for _, g := range node.GPUs {
-				log.Printf("GPU: %s | VRAM: %d/%d MiB", g.Name, g.VRAMFreeMB, g.VRAMTotalMB)
-			}
-		}
+		node.GPUs, node.Compute = hardware.snapshot()
+		node.Available = len(node.GPUs) > 0
+
 		node.Capabilities = workerCapabilities()
 		node.Network = snapshotNetworkTelemetry()
 
