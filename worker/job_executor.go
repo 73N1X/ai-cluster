@@ -1,0 +1,342 @@
+package main
+
+import (
+	"ai-cluster/protocol"
+	"context"
+	"fmt"
+	"log"
+	"os"
+	"strings"
+	"time"
+)
+
+var remoteJobs = make(chan protocol.Job, 1)
+
+func validRemoteJob(
+	job protocol.Job,
+	nodeID string,
+) bool {
+	return validSecret(job.ID) &&
+		job.Type == protocol.JobBenchmark &&
+		job.Status == protocol.JobDispatched &&
+		job.WorkerID == nodeID &&
+		job.TargetNodeID != nodeID &&
+		workerHostname.MatchString(
+			"cluster-"+job.TargetNodeID,
+		) &&
+		time.Now().Before(job.ExpiresAt)
+}
+
+func offerRemoteJob(job *protocol.Job, nodeID string) {
+	if job == nil || benchmarkEnabled {
+		return
+	}
+
+	if !validRemoteJob(*job, nodeID) {
+		log.Print("Invalid remote job rejected")
+		return
+	}
+
+	select {
+	case remoteJobs <- *job:
+	default:
+		// Master will redeliver the pending job.
+	}
+}
+
+func submitRemoteJobResult(
+	ctx context.Context,
+	master, token string,
+	result protocol.JobResult,
+) error {
+	for ctx.Err() == nil {
+		status, err := post(
+			ctx,
+			master,
+			token,
+			"/api/v1/nodes/jobs/result",
+			result,
+			200,
+			nil,
+		)
+
+		if err == nil {
+			return nil
+		}
+
+		if status == 400 ||
+			status == 401 ||
+			status == 403 ||
+			status == 404 ||
+			status == 409 {
+			return err
+		}
+
+		log.Printf(
+			"Job result delivery failed: %v",
+			err,
+		)
+
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+
+		case <-time.After(5 * time.Second):
+		}
+	}
+
+	return ctx.Err()
+}
+
+func (n *NetworkManager) resolveJobTarget(
+	ctx context.Context,
+	nodeID string,
+) (string, error) {
+	lc, err := n.server.LocalClient()
+	if err != nil {
+		return "", err
+	}
+
+	ctx, cancel := context.WithTimeout(
+		ctx, 5*time.Second,
+	)
+	defer cancel()
+
+	status, err := lc.Status(ctx)
+	if err != nil {
+		return "", err
+	}
+
+	hostname := "cluster-" + nodeID
+
+	var address string
+
+	for _, peer := range status.Peer {
+		if !peer.Online ||
+			peer.HostName != hostname {
+			continue
+		}
+
+		for _, ip := range peer.TailscaleIPs {
+			if !ip.Is4() ||
+				ip.String() == n.Address {
+				continue
+			}
+
+			if address != "" {
+				return "", fmt.Errorf(
+					"ambiguous benchmark destination",
+				)
+			}
+
+			address = ip.String()
+		}
+	}
+
+	if address == "" {
+		return "", fmt.Errorf(
+			"target unavailable in private network",
+		)
+	}
+
+	return address, nil
+}
+
+func (n *NetworkManager) executeRemoteJob(
+	ctx context.Context,
+	master, token, nodeID, dir string,
+	job protocol.Job,
+) {
+	if !validRemoteJob(job, nodeID) {
+		return
+	}
+
+	ctx, cancel := context.WithDeadline(
+		ctx, job.ExpiresAt,
+	)
+	defer cancel()
+
+	journal, err := loadJobJournal(dir, job.ID)
+
+	recovered := err == nil
+
+	if err != nil && !os.IsNotExist(err) {
+		log.Printf("Job journal rejected: %v", err)
+		return
+	}
+
+	if recovered {
+		if journal.Job.WorkerID != job.WorkerID ||
+			journal.Job.TargetNodeID != job.TargetNodeID ||
+			journal.Job.Type != job.Type {
+			log.Print("Job identity conflict")
+			return
+		}
+
+		if journal.Result != nil {
+			err := submitRemoteJobResult(
+				ctx, master, token, *journal.Result,
+			)
+
+			if err != nil {
+				log.Printf(
+					"Stored job result: %v", err,
+				)
+			}
+
+			return
+		}
+	} else {
+		journal = &jobJournal{Job: job}
+
+		if err := saveJobJournal(
+			dir, *journal,
+		); err != nil {
+			log.Printf("Job persistence failed: %v", err)
+			return
+		}
+	}
+
+	running := protocol.JobResult{
+		JobID:  job.ID,
+		Status: protocol.JobRunning,
+	}
+
+	if err := submitRemoteJobResult(
+		ctx, master, token, running,
+	); err != nil {
+		log.Printf("Job start rejected: %v", err)
+		return
+	}
+
+	result := protocol.JobResult{
+		JobID:  job.ID,
+		Status: protocol.JobFailed,
+	}
+
+	if recovered {
+		result.Error = "Worker interrupted before job completion"
+	} else {
+		address, err := n.resolveJobTarget(
+			ctx, job.TargetNodeID,
+		)
+
+		if err != nil {
+			result.Error = err.Error()
+		} else if time.Until(job.ExpiresAt) < 130*time.Second {
+			result.Error = "Insufficient job execution time"
+		} else {
+			log.Printf(
+				"Remote job running: %s | target=%s",
+				job.ID, job.TargetNodeID,
+			)
+
+			measurement := n.benchmarkPeer(
+				ctx, job.TargetNodeID, address,
+			)
+
+			result.Throughput = &measurement
+
+			if measurement.Upload.Completed &&
+				measurement.Download.Completed {
+				result.Status = protocol.JobCompleted
+			} else {
+				result.Error = "Benchmark transfer incomplete"
+			}
+		}
+	}
+
+	if len(result.Error) > 512 {
+		result.Error = result.Error[:512]
+	}
+
+	journal.Result = &result
+
+	if err := saveJobJournal(
+		dir, *journal,
+	); err != nil {
+		log.Printf("Job result persistence failed: %v", err)
+		return
+	}
+
+	if err := submitRemoteJobResult(
+		ctx, master, token, result,
+	); err != nil {
+		log.Printf(
+			"Job result retained locally: %v",
+			err,
+		)
+
+		return
+	}
+
+	log.Printf(
+		"Remote job confirmed: %s | %s",
+		job.ID, result.Status,
+	)
+}
+
+func (n *NetworkManager) runRemoteJobs(
+	ctx context.Context,
+	master, token, nodeID, configDir string,
+) {
+	dir := jobStorageDir(
+		configDir, master, nodeID,
+	)
+
+	entries, err := os.ReadDir(dir)
+
+	if err != nil && !os.IsNotExist(err) {
+		log.Printf("Job recovery failed: %v", err)
+	}
+
+	for _, entry := range entries {
+		if ctx.Err() != nil {
+			return
+		}
+
+		if !entry.Type().IsRegular() ||
+			!strings.HasSuffix(entry.Name(), ".json") {
+			continue
+		}
+
+		id := strings.TrimSuffix(
+			entry.Name(), ".json",
+		)
+
+		if !validSecret(id) {
+			continue
+		}
+
+		journal, err := loadJobJournal(dir, id)
+		if err != nil {
+			log.Printf("Job recovery: %v", err)
+			continue
+		}
+
+		if time.Now().After(journal.Job.ExpiresAt) {
+			_ = os.Remove(jobJournalPath(dir, id))
+			continue
+		}
+
+		n.executeRemoteJob(
+			ctx, master, token,
+			nodeID, dir, journal.Job,
+		)
+	}
+
+	log.Print("Remote job executor ready")
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+
+		case job := <-remoteJobs:
+			n.executeRemoteJob(
+				ctx, master, token,
+				nodeID, dir, job,
+			)
+		}
+	}
+}

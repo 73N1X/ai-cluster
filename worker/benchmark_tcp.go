@@ -1,6 +1,7 @@
 package main
 
 import (
+	"ai-cluster/protocol"
 	"bytes"
 	"context"
 	"fmt"
@@ -98,6 +99,9 @@ func (n *NetworkManager) runBenchmarkServer(
 
 	defer listener.Close()
 
+	setBenchmarkReady(true)
+	defer setBenchmarkReady(false)
+
 	stop := context.AfterFunc(ctx, func() {
 		listener.Close()
 	})
@@ -144,11 +148,21 @@ func (n *NetworkManager) measureThroughput(
 	ctx context.Context,
 	address string,
 	upload bool,
-) (float64, error) {
+) (protocol.TransferMeasurement, error) {
 	ctx, cancel := context.WithTimeout(
 		ctx, benchmarkTimeout,
 	)
 	defer cancel()
+
+	started := time.Now()
+
+	failure := func(err error) (
+		protocol.TransferMeasurement, error,
+	) {
+		return buildTransferMeasurement(
+			0, started, err,
+		), err
+	}
 
 	conn, err := n.server.Dial(
 		ctx,
@@ -157,7 +171,7 @@ func (n *NetworkManager) measureThroughput(
 	)
 
 	if err != nil {
-		return 0, err
+		return failure(err)
 	}
 
 	defer conn.Close()
@@ -170,7 +184,7 @@ func (n *NetworkManager) measureThroughput(
 	deadline, _ := ctx.Deadline()
 
 	if err := conn.SetDeadline(deadline); err != nil {
-		return 0, err
+		return failure(err)
 	}
 
 	operation := byte('D')
@@ -179,38 +193,45 @@ func (n *NetworkManager) measureThroughput(
 		operation = 'U'
 	}
 
-	started := time.Now()
+	started = time.Now()
 
 	if _, err := conn.Write(
 		append([]byte(benchmarkMagic), operation),
 	); err != nil {
-		return 0, err
+		return failure(err)
 	}
+
+	var transferred int64
 
 	if upload {
-		if err := sendBenchmarkData(conn); err != nil {
-			return 0, err
+		counter := &benchmarkCountingWriter{
+			writer: conn,
 		}
 
-		ack := make([]byte, 1)
+		err = sendBenchmarkData(counter)
+		transferred = counter.bytes
 
-		if _, err := io.ReadFull(conn, ack); err != nil {
-			return 0, err
-		}
+		if err == nil {
+			ack := make([]byte, 1)
 
-		if ack[0] != 'K' {
-			return 0, fmt.Errorf("invalid benchmark acknowledgement")
+			_, err = io.ReadFull(conn, ack)
+
+			if err == nil && ack[0] != 'K' {
+				err = fmt.Errorf(
+					"invalid benchmark acknowledgement",
+				)
+			}
 		}
 	} else {
-		if err := receiveBenchmarkData(conn); err != nil {
-			return 0, err
+		counter := &benchmarkCountingReader{
+			reader: conn,
 		}
+
+		err = receiveBenchmarkData(counter)
+		transferred = counter.bytes
 	}
 
-	elapsed := time.Since(started).Seconds()
-
-	mbps := float64(benchmarkSize) * 8 /
-		elapsed / 1000000
-
-	return mbps, nil
+	return buildTransferMeasurement(
+		transferred, started, err,
+	), err
 }

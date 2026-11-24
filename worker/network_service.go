@@ -59,6 +59,9 @@ func runNetworkService(
 			}
 		}
 
+		setNetworkConnected(network.Address)
+		defer setNetworkDisconnected()
+
 		benchmarkDone := make(chan struct{})
 
 		go func() {
@@ -68,12 +71,23 @@ func runNetworkService(
 
 		go network.runDiagnostics(ctx)
 
-		if benchmarkEnabled {
-			go network.runThroughputBenchmarks(ctx)
-		}
+		jobsDone := make(chan struct{})
+
+		go func() {
+			defer close(jobsDone)
+
+			if benchmarkEnabled {
+				network.runThroughputBenchmarks(ctx)
+			} else {
+				network.runRemoteJobs(
+					ctx, master, token, node.ID, dir,
+				)
+			}
+		}()
 
 		<-ctx.Done()
 		<-benchmarkDone
+		<-jobsDone
 
 		if err := network.Close(); err != nil {
 			log.Printf("Private network shutdown: %v", err)

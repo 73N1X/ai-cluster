@@ -25,7 +25,7 @@ import (
 var client = &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
 func validSecret(s string) bool { _, err := hex.DecodeString(s); return len(s) == 64 && err == nil }
-func post(ctx context.Context, master, token, endpoint string, node protocol.Node, expected int, out any) (int, error) {
+func post(ctx context.Context, master, token, endpoint string, node any, expected int, out any) (int, error) {
 	data, err := json.Marshal(node)
 	if err != nil {
 		return 0, err
@@ -162,7 +162,20 @@ func main() {
 				log.Printf("GPU: %s | VRAM: %d/%d MiB", g.Name, g.VRAMFreeMB, g.VRAMTotalMB)
 			}
 		}
-		status, err := post(ctx, master, token, "/api/v1/nodes/heartbeat", node, 200, nil)
+		node.Capabilities = workerCapabilities()
+		node.Network = snapshotNetworkTelemetry()
+
+		var reply protocol.HeartbeatResponse
+
+		status, err := post(
+			ctx, master, token,
+			"/api/v1/nodes/heartbeat",
+			node, 200, &reply,
+		)
+
+		if err == nil {
+			offerRemoteJob(reply.Job, node.ID)
+		}
 		if status == 401 || status == 403 {
 			log.Fatal("Credential rejected or revoked; contact administrator")
 		}
@@ -192,6 +205,11 @@ func main() {
 		}
 	}
 	node.Available = false
+	node.Network = &protocol.NetworkTelemetry{
+		Connected:      false,
+		BenchmarkReady: false,
+		UpdatedAt:      time.Now().UTC(),
+	}
 	shutdown, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	_, _ = post(shutdown, master, token, "/api/v1/nodes/heartbeat", node, 200, nil)

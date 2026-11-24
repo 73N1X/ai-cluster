@@ -199,6 +199,10 @@ func main() {
 
 	defer db.Close()
 
+	if err := initJobStorage(); err != nil {
+		log.Fatal(err)
+	}
+
 	mux := http.NewServeMux()
 
 	if err := initNetworkAPI(mux); err != nil {
@@ -219,9 +223,15 @@ func main() {
 	})
 
 	mux.HandleFunc("POST /api/v1/admin/invitations", auth(createInvitation))
+
+	mux.HandleFunc("POST /api/v1/admin/jobs/benchmark", auth(createBenchmarkJob))
+	mux.HandleFunc("GET /api/v1/admin/jobs", auth(listJobs))
+
 	mux.HandleFunc("POST /api/v1/admin/nodes/revoke", auth(revokeNode))
 	mux.HandleFunc("POST /api/v1/nodes/enroll", enrollNode)
 	mux.HandleFunc("POST /api/v1/nodes/heartbeat", authenticatedHeartbeat)
+	mux.HandleFunc("POST /api/v1/nodes/jobs/result", submitJobResult)
+
 	mux.HandleFunc("GET /api/v1/nodes", auth(persistentListNodes))
 	mux.HandleFunc("GET /api/v1/cluster/status", auth(persistentClusterStatus))
 

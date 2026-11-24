@@ -1,0 +1,45 @@
+package protocol
+
+import "time"
+
+type WorkerCapabilities struct {
+	ProtocolVersion int  `json:"protocol_version"`
+	PrivateNetwork  bool `json:"private_network"`
+	TCPBenchmark    bool `json:"tcp_benchmark"`
+	RemoteBenchmark bool `json:"remote_benchmark"`
+	ComputeReady    bool `json:"compute_ready"`
+}
+
+type NetworkTelemetry struct {
+	Throughput []ThroughputMeasurement `json:"throughput,omitempty"`
+
+	Connected      bool       `json:"connected"`
+	Address        string     `json:"address,omitempty"`
+	BenchmarkReady bool       `json:"benchmark_ready"`
+	UpdatedAt      time.Time  `json:"updated_at"`
+	Peers          []PeerLink `json:"peers,omitempty"`
+}
+
+type PeerLink struct {
+	NodeID     string    `json:"node_id"`
+	Address    string    `json:"address"`
+	LatencyMS  float64   `json:"latency_ms"`
+	Route      string    `json:"route"`
+	MeasuredAt time.Time `json:"measured_at"`
+}
+
+type TransferMeasurement struct {
+	Bytes      int64   `json:"bytes"`
+	DurationMS int64   `json:"duration_ms"`
+	Mbps       float64 `json:"mbps"`
+	Completed  bool    `json:"completed"`
+	Error      string  `json:"error,omitempty"`
+}
+
+type ThroughputMeasurement struct {
+	NodeID     string              `json:"node_id"`
+	Address    string              `json:"address"`
+	Upload     TransferMeasurement `json:"upload"`
+	Download   TransferMeasurement `json:"download"`
+	MeasuredAt time.Time           `json:"measured_at"`
+}

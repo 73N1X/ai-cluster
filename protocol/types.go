@@ -11,6 +11,9 @@ type GPU struct {
 }
 
 type Node struct {
+	Capabilities *WorkerCapabilities `json:"capabilities,omitempty"`
+	Network      *NetworkTelemetry   `json:"network,omitempty"`
+
 	ID         string    `json:"id"`
 	Hostname   string    `json:"hostname"`
 	OS         string    `json:"os"`

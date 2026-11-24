@@ -234,6 +234,11 @@ func authenticatedHeartbeat(
 	node.LastSeen = time.Now().UTC()
 	node.Address = ""
 
+	if err := validateNetworkTelemetry(&node); err != nil {
+		apiError(w, 400, err.Error())
+		return
+	}
+
 	payload, err := json.Marshal(node)
 	if err != nil {
 		apiError(w, 500, "encoding failed")
@@ -265,8 +270,20 @@ func authenticatedHeartbeat(
 		return
 	}
 
-	respond(w, 200, map[string]string{
-		"status": "ok",
+	job, err := dispatchJob(
+		r.Context(), node, hash,
+	)
+
+	if err != nil {
+		apiError(w, 500, "job dispatch failed")
+		return
+	}
+
+	w.Header().Set("Cache-Control", "no-store")
+
+	respond(w, 200, protocol.HeartbeatResponse{
+		Status: "ok",
+		Job:    job,
 	})
 }
 

@@ -1,9 +1,11 @@
 package main
 
 import (
+	"ai-cluster/protocol"
 	"context"
 	"log"
 	"regexp"
+	"strings"
 	"time"
 
 	"tailscale.com/tailcfg"
@@ -90,6 +92,14 @@ func (n *NetworkManager) probePeers(ctx context.Context) {
 					result.LatencySeconds*1000,
 					mode,
 				)
+
+				recordPeerLink(protocol.PeerLink{
+					NodeID:     strings.TrimPrefix(peer.HostName, "cluster-"),
+					Address:    ip.String(),
+					LatencyMS:  result.LatencySeconds * 1000,
+					Route:      mode,
+					MeasuredAt: time.Now().UTC(),
+				})
 
 				if mode == "DIRECT" {
 					break
