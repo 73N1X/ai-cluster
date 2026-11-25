@@ -1,0 +1,30 @@
+name: Runtime CI Probe
+
+on:
+  push:
+    branches:
+      - feat/worker-inference
+    paths:
+      - '.github/workflows/runtime-ci-probe.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify Linux runner
+        run: echo "LINUX RUNNER OK"
+
+  windows:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 5
+    steps:
+      - name: Verify Windows runner
+        shell: pwsh
+        run: |
+          Write-Host "WINDOWS RUNNER OK"
+          Write-Host $env:RUNNER_OS
+          Write-Host $env:RUNNER_ARCH
