@@ -13,6 +13,10 @@ const (
 type InferenceMessage struct {
 	Role    string `json:"role"`
 	Content string `json:"content"`
+
+	ToolCallID string `json:"tool_call_id,omitempty"`
+
+	ToolCalls []InferenceToolCall `json:"tool_calls,omitempty"`
 }
 
 type InferenceRequest struct {
@@ -38,6 +42,12 @@ type InferenceRequest struct {
 	Prompt string `json:"prompt,omitempty"`
 
 	Messages []InferenceMessage `json:"messages,omitempty"`
+
+	Tools []InferenceTool `json:"tools,omitempty"`
+
+	ToolChoice string `json:"tool_choice,omitempty"`
+
+	ParallelToolCalls *bool `json:"parallel_tool_calls,omitempty"`
 
 	ContextTokens int `json:"context_tokens"`
 	MaxTokens     int `json:"max_tokens"`
@@ -84,6 +94,8 @@ type InferenceResult struct {
 	RuntimeID string `json:"runtime_id"`
 
 	Text string `json:"text"`
+
+	ToolCalls []InferenceToolCall `json:"tool_calls,omitempty"`
 
 	ContextTokens int `json:"context_tokens"`
 

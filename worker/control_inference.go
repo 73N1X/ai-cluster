@@ -106,7 +106,10 @@ func beginWorkerInferenceStream(
 		}
 	}
 
-	sink := inferenceDeltaSink(func(content string) error {
+	sendDelta := func(
+		content string,
+		calls []protocol.InferenceToolCallDelta,
+	) error {
 
 		if err := ctx.Err(); err != nil {
 			return err
@@ -121,9 +124,10 @@ func beginWorkerInferenceStream(
 		sequence++
 
 		delta := &protocol.InferenceStreamDelta{
-			JobID:    jobID,
-			Sequence: sequence,
-			Content:  content,
+			JobID:     jobID,
+			Sequence:  sequence,
+			Content:   content,
+			ToolCalls: calls,
 		}
 
 		if err := protocol.ValidateInferenceStreamDelta(delta); err != nil {
@@ -154,7 +158,17 @@ func beginWorkerInferenceStream(
 		}
 
 		return ctx.Err()
+	}
+
+	sink := inferenceDeltaSink(func(content string) error {
+		return sendDelta(content, nil)
 	})
+
+	toolSink := inferenceToolDeltaSink(
+		func(calls []protocol.InferenceToolCallDelta) error {
+			return sendDelta("", calls)
+		},
+	)
 
 	finalize := func() error {
 		for acknowledged < sequence {
@@ -167,6 +181,12 @@ func beginWorkerInferenceStream(
 	}
 
 	streamCtx := withInferenceDeltaSink(ctx, sink)
+
+	streamCtx = context.WithValue(
+		streamCtx,
+		inferenceToolDeltaContextKey{},
+		toolSink,
+	)
 
 	streamCtx = context.WithValue(
 		streamCtx,

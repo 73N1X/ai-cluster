@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"strings"
 	"time"
-	"unicode/utf8"
 )
 
 const inferenceHTTPResponseLimit = protocol.MaxInferenceResultJSONBytes
@@ -193,6 +192,12 @@ type inferenceChatRequest struct {
 
 	Messages []inferenceChatMessage `json:"messages"`
 
+	Tools []protocol.InferenceTool `json:"tools,omitempty"`
+
+	ToolChoice string `json:"tool_choice,omitempty"`
+
+	ParallelToolCalls *bool `json:"parallel_tool_calls,omitempty"`
+
 	MaxTokens   int     `json:"max_tokens"`
 	Temperature float64 `json:"temperature"`
 
@@ -246,6 +251,10 @@ func (c *inferenceClient) complete(
 		Model: modelID,
 
 		Messages: protocol.InferenceMessages(request),
+
+		Tools:             request.Tools,
+		ToolChoice:        request.ToolChoice,
+		ParallelToolCalls: request.ParallelToolCalls,
 
 		MaxTokens:   request.MaxTokens,
 		Temperature: request.Temperature,
@@ -304,20 +313,28 @@ func (c *inferenceClient) complete(
 
 	text := choice.Message.Content
 
-	if choice.Message.Role != "assistant" ||
-		!utf8.ValidString(text) ||
-		strings.TrimSpace(text) == "" ||
-		len(text) > protocol.MaxInferenceOutputBytes {
-		return result, fmt.Errorf(
-			"invalid generated response",
-		)
+	if choice.Message.Role != "assistant" {
+		return result, fmt.Errorf("invalid generated message role")
 	}
 
-	if choice.FinishReason != "stop" &&
-		choice.FinishReason != "length" {
-		return result, fmt.Errorf(
-			"unexpected inference finish reason",
-		)
+	if err := protocol.ValidateInferenceOutput(
+		request,
+		text,
+		choice.Message.ToolCalls,
+		choice.FinishReason,
+	); err != nil {
+
+		if !request.Stream &&
+			err.Error() == "required tool call missing" {
+
+			return result, fmt.Errorf(
+				"%w | %s",
+				err,
+				c.toolDiagnostics(ctx, payload, response),
+			)
+		}
+
+		return result, err
 	}
 
 	usage := response.Usage
@@ -353,7 +370,8 @@ func (c *inferenceClient) complete(
 		ModelID:   modelID,
 		RuntimeID: runtimeID,
 
-		Text: text,
+		Text:      text,
+		ToolCalls: choice.Message.ToolCalls,
 
 		ContextTokens: request.ContextTokens,
 

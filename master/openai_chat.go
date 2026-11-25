@@ -21,6 +21,12 @@ type openAIChatRequest struct {
 	Model    string                      `json:"model"`
 	Messages []protocol.InferenceMessage `json:"messages"`
 
+	Tools []protocol.InferenceTool `json:"tools,omitempty"`
+
+	ToolChoice string `json:"tool_choice,omitempty"`
+
+	ParallelToolCalls *bool `json:"parallel_tool_calls,omitempty"`
+
 	Temperature         *float64 `json:"temperature,omitempty"`
 	MaxTokens           *int     `json:"max_tokens,omitempty"`
 	MaxCompletionTokens *int     `json:"max_completion_tokens,omitempty"`
@@ -108,10 +114,14 @@ func openAIChatCompletions(
 		maxTokens = *request.MaxCompletionTokens
 	}
 
-	contextTokens := openAIContextLimit(
-		request.Messages,
-		request.MaxTokens,
-		request.MaxCompletionTokens,
+	contextTokens := openAIContextLimitForRequest(
+		&protocol.InferenceRequest{
+			Messages:          request.Messages,
+			Tools:             request.Tools,
+			ToolChoice:        request.ToolChoice,
+			ParallelToolCalls: request.ParallelToolCalls,
+			MaxTokens:         maxTokens,
+		},
 	)
 
 	if distribution.ContextTokens < contextTokens {
@@ -119,8 +129,13 @@ func openAIChatCompletions(
 	}
 
 	inference := &protocol.InferenceRequest{
-		Stream:        request.Stream,
-		Messages:      request.Messages,
+		Stream:   request.Stream,
+		Messages: request.Messages,
+
+		Tools:             request.Tools,
+		ToolChoice:        request.ToolChoice,
+		ParallelToolCalls: request.ParallelToolCalls,
+
 		ContextTokens: contextTokens,
 		MaxTokens:     maxTokens,
 		Temperature:   temperature,
@@ -209,6 +224,8 @@ func openAIChatCompletions(
 		return
 	}
 
+	message := openAIInferenceMessage(result)
+
 	respond(w, 200, map[string]any{
 		"id":      "chatcmpl-" + job.ID,
 		"object":  "chat.completion",
@@ -217,11 +234,8 @@ func openAIChatCompletions(
 
 		"choices": []map[string]any{
 			{
-				"index": 0,
-				"message": map[string]string{
-					"role":    "assistant",
-					"content": result.Text,
-				},
+				"index":         0,
+				"message":       message,
 				"finish_reason": result.FinishReason,
 				"logprobs":      nil,
 			},

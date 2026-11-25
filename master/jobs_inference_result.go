@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"math"
 	"strings"
-	"unicode/utf8"
 )
 
 func validInferenceResultMetric(
@@ -237,10 +236,13 @@ func validateInferenceJobResult(
 		return err
 	}
 
-	if !utf8.ValidString(output.Text) ||
-		strings.TrimSpace(output.Text) == "" ||
-		len(output.Text) > protocol.MaxInferenceOutputBytes {
-		return fmt.Errorf("invalid inference output")
+	if err := protocol.ValidateInferenceOutput(
+		job.Inference,
+		output.Text,
+		output.ToolCalls,
+		output.FinishReason,
+	); err != nil {
+		return err
 	}
 
 	if output.ContextTokens !=
@@ -274,11 +276,6 @@ func validateInferenceJobResult(
 			output.PromptTokensPerSecond,
 		) {
 		return fmt.Errorf("invalid inference performance metrics")
-	}
-
-	if output.FinishReason != "stop" &&
-		output.FinishReason != "length" {
-		return fmt.Errorf("invalid inference finish reason")
 	}
 
 	return nil

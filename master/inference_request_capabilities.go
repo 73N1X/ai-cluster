@@ -14,6 +14,11 @@ func inferenceRequestSupported(
 
 	caps := node.Capabilities
 
+	if protocol.UsesInferenceTools(request) &&
+		!caps.ToolCalling {
+		return false
+	}
+
 	if !caps.ChatMessages &&
 		!protocol.LegacyInferenceLimits(request) {
 		return false

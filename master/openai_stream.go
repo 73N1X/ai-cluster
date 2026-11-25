@@ -67,7 +67,7 @@ func serveOpenAIStream(
 	}
 
 	chunk := func(
-		delta map[string]string,
+		delta map[string]any,
 		finish any,
 	) map[string]any {
 
@@ -103,7 +103,7 @@ func serveOpenAIStream(
 	}
 
 	if err := write(chunk(
-		map[string]string{
+		map[string]any{
 			"role":    "assistant",
 			"content": "",
 		},
@@ -128,16 +128,31 @@ func serveOpenAIStream(
 
 	var delivered strings.Builder
 
+	toolStream := &openAIToolStream{
+		request: job.Inference,
+	}
+
 	sendDelta := func(
 		delta protocol.InferenceStreamDelta,
 	) error {
 
-		if err := write(chunk(
-			map[string]string{
-				"content": delta.Content,
-			},
-			nil,
-		)); err != nil {
+		payload := make(map[string]any)
+
+		for _, call := range delta.ToolCalls {
+			if err := toolStream.accept(call); err != nil {
+				return err
+			}
+		}
+
+		if delta.Content != "" {
+			payload["content"] = delta.Content
+		}
+
+		if len(delta.ToolCalls) != 0 {
+			payload["tool_calls"] = delta.ToolCalls
+		}
+
+		if err := write(chunk(payload, nil)); err != nil {
 			return err
 		}
 
@@ -156,6 +171,7 @@ func serveOpenAIStream(
 
 		case delta := <-session.deltas:
 			if err := sendDelta(delta); err != nil {
+				streamError("Invalid or interrupted inference stream")
 				return
 			}
 
@@ -192,6 +208,7 @@ func serveOpenAIStream(
 				select {
 				case delta := <-session.deltas:
 					if err := sendDelta(delta); err != nil {
+						streamError("Invalid or interrupted inference stream")
 						return
 					}
 
@@ -202,13 +219,18 @@ func serveOpenAIStream(
 
 			result := final.result
 
+			if err := toolStream.verify(result); err != nil {
+				streamError("Inference tool stream integrity failure")
+				return
+			}
+
 			if delivered.String() != result.Text {
 				streamError("Inference stream integrity failure")
 				return
 			}
 
 			if err := write(chunk(
-				map[string]string{},
+				map[string]any{},
 				result.FinishReason,
 			)); err != nil {
 				return

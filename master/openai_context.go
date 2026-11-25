@@ -43,3 +43,40 @@ func openAIContextLimit(
 
 	return protocol.MaxInferenceContext
 }
+
+func openAIContextLimitForRequest(
+	request *protocol.InferenceRequest,
+) int {
+
+	if request == nil {
+		return protocol.MaxInferenceContext
+	}
+
+	if !protocol.UsesInferenceTools(request) {
+		return openAIContextLimit(
+			request.Messages,
+			&request.MaxTokens,
+			nil,
+		)
+	}
+
+	inputBytes := protocol.InferenceInputBytes(request)
+
+	estimated := (inputBytes+1)/2 +
+		len(request.Messages)*32 +
+		request.MaxTokens +
+		512
+
+	for _, limit := range []int{
+		4096,
+		8192,
+		16384,
+		protocol.MaxInferenceContext,
+	} {
+		if estimated <= limit {
+			return limit
+		}
+	}
+
+	return protocol.MaxInferenceContext
+}

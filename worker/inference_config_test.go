@@ -34,7 +34,8 @@ func TestInferenceServerConfiguration(t *testing.T) {
 	options := make(map[string]string)
 
 	for i := 0; i < len(args); {
-		if args[i] == "--no-context-shift" {
+		if args[i] == "--no-context-shift" ||
+			args[i] == "--jinja" {
 			options[args[i]] = "true"
 			i++
 			continue
@@ -49,14 +50,16 @@ func TestInferenceServerConfiguration(t *testing.T) {
 	}
 
 	expected := map[string]string{
-		"--host":         "127.0.0.1",
-		"--port":         "18080",
-		"--api-key":      config.APIKey,
-		"--ctx-size":     "2048",
-		"--parallel":     "1",
-		"--device":       "CUDA0",
-		"--n-gpu-layers": "999",
-		"--model":        resources.ModelFile,
+		"--jinja":            "true",
+		"--no-context-shift": "true",
+		"--host":             "127.0.0.1",
+		"--port":             "18080",
+		"--api-key":          config.APIKey,
+		"--ctx-size":         "2048",
+		"--parallel":         "1",
+		"--device":           "CUDA0",
+		"--n-gpu-layers":     "999",
+		"--model":            resources.ModelFile,
 	}
 
 	for key, value := range expected {

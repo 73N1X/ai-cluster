@@ -128,6 +128,12 @@ func readNativeInferenceStream(
 	)
 
 	var text strings.Builder
+	var toolAccumulator protocol.InferenceToolStreamAccumulator
+	var toolSeen bool
+
+	toolSink, _ := ctx.Value(
+		inferenceToolDeltaContextKey{},
+	).(inferenceToolDeltaSink)
 	var event strings.Builder
 	var finishReason string
 
@@ -194,9 +200,22 @@ func readNativeInferenceStream(
 
 			if !usageSeen || !timingsSeen ||
 				finishReason == "" ||
-				strings.TrimSpace(text.String()) == "" {
+				(strings.TrimSpace(text.String()) == "" &&
+					!toolSeen) {
 
 				return response, fmt.Errorf("incomplete native stream")
+			}
+
+			calls, err := toolAccumulator.Calls()
+
+			if err != nil {
+				return response, err
+			}
+
+			if (len(calls) != 0) != (finishReason == "tool_calls") {
+				return response, fmt.Errorf(
+					"inconsistent streamed tool finish reason",
+				)
 			}
 
 			// Reconstruct the existing response representation.
@@ -204,9 +223,10 @@ func readNativeInferenceStream(
 			final, err := json.Marshal(map[string]any{
 				"choices": []map[string]any{
 					{
-						"message": map[string]string{
-							"role":    "assistant",
-							"content": text.String(),
+						"message": map[string]any{
+							"role":       "assistant",
+							"content":    text.String(),
+							"tool_calls": calls,
 						},
 						"finish_reason": finishReason,
 					},
@@ -229,10 +249,10 @@ func readNativeInferenceStream(
 				Index int `json:"index"`
 
 				Delta struct {
-					Role             string          `json:"role"`
-					Content          string          `json:"content"`
-					ReasoningContent string          `json:"reasoning_content"`
-					ToolCalls        json.RawMessage `json:"tool_calls"`
+					Role             string                            `json:"role"`
+					Content          string                            `json:"content"`
+					ReasoningContent string                            `json:"reasoning_content"`
+					ToolCalls        []protocol.InferenceToolCallDelta `json:"tool_calls"`
 				} `json:"delta"`
 
 				FinishReason *string `json:"finish_reason"`
@@ -271,12 +291,8 @@ func readNativeInferenceStream(
 				return response, fmt.Errorf("invalid stream role")
 			}
 
-			if delta.ReasoningContent != "" ||
-				(len(delta.ToolCalls) != 0 &&
-					string(delta.ToolCalls) != "null" &&
-					string(delta.ToolCalls) != "[]") {
-
-				return response, fmt.Errorf("unsupported stream delta")
+			if delta.ReasoningContent != "" {
+				return response, fmt.Errorf("unsupported reasoning delta")
 			}
 
 			if delta.Content != "" {
@@ -296,10 +312,34 @@ func readNativeInferenceStream(
 				text.WriteString(delta.Content)
 			}
 
+			if len(delta.ToolCalls) != 0 {
+
+				if toolSink == nil {
+					return response, fmt.Errorf(
+						"tool stream transport unavailable",
+					)
+				}
+
+				for _, call := range delta.ToolCalls {
+
+					if err := toolAccumulator.Apply(call); err != nil {
+						return response, err
+					}
+
+					if err := toolSink(
+						[]protocol.InferenceToolCallDelta{call},
+					); err != nil {
+						return response, err
+					}
+				}
+
+				toolSeen = true
+			}
+
 			if choice.FinishReason != nil {
 
 				switch *choice.FinishReason {
-				case "stop", "length":
+				case "stop", "length", "tool_calls":
 					finishReason = *choice.FinishReason
 
 				default:

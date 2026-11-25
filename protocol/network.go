@@ -18,6 +18,8 @@ type WorkerCapabilities struct {
 
 	GPUSelection bool `json:"gpu_selection,omitempty"`
 
+	ToolCalling bool `json:"tool_calling,omitempty"`
+
 	ChatMessages       bool `json:"chat_messages,omitempty"`
 	InferenceStreaming bool `json:"inference_streaming,omitempty"`
 

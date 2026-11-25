@@ -77,7 +77,7 @@ func buildInferenceServerArgs(
 		}
 	}
 
-	return []string{
+	args := []string{
 		"--model", resources.ModelFile,
 
 		"--alias", resources.Model.ID,
@@ -100,8 +100,20 @@ func buildInferenceServerArgs(
 		"--verbosity", "4",
 		"--log-colors", "off",
 		"--no-context-shift",
+		"--jinja",
 
 		"--batch-size", "256",
 		"--ubatch-size", "128",
-	}, nil
+	}
+
+	if template := inferenceChatTemplate(
+		resources.Model.ID,
+	); template != "" {
+
+		args = append(args,
+			"--chat-template", template,
+		)
+	}
+
+	return args, nil
 }

@@ -11,9 +11,10 @@ const (
 	LegacyInferenceTokens      = 512
 )
 
-func LegacyInferenceLimits(
-	request *InferenceRequest,
-) bool {
+func LegacyInferenceLimits(request *InferenceRequest) bool {
+	if UsesInferenceTools(request) {
+		return false
+	}
 
 	return request != nil &&
 		!request.Stream &&

@@ -73,7 +73,7 @@ func buildDistributedInferenceArgs(
 		case "--verbosity":
 			args[i+1] = "5"
 
-		case "--no-context-shift":
+		case "--no-context-shift", "--jinja":
 			i--
 		}
 	}

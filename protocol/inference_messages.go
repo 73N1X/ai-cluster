@@ -1,6 +1,7 @@
 package protocol
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"unicode/utf8"
@@ -11,6 +12,10 @@ const MaxInferenceMessages = 256
 func validateInferenceMessages(request *InferenceRequest) error {
 	if request == nil {
 		return fmt.Errorf("missing inference request")
+	}
+
+	if UsesInferenceTools(request) {
+		return ValidateInferenceToolHistory(request)
 	}
 
 	if len(request.Messages) == 0 {
@@ -84,6 +89,27 @@ func InferenceMessages(request *InferenceRequest) []InferenceMessage {
 }
 
 func InferenceInputBytes(request *InferenceRequest) int {
+
+	if UsesInferenceTools(request) {
+		raw, err := json.Marshal(struct {
+			Messages          []InferenceMessage `json:"messages"`
+			Tools             []InferenceTool    `json:"tools"`
+			ToolChoice        string             `json:"tool_choice,omitempty"`
+			ParallelToolCalls *bool              `json:"parallel_tool_calls,omitempty"`
+		}{
+			Messages:          request.Messages,
+			Tools:             request.Tools,
+			ToolChoice:        request.ToolChoice,
+			ParallelToolCalls: request.ParallelToolCalls,
+		})
+
+		if err != nil {
+			return MaxInferenceRequestJSONBytes + 1
+		}
+
+		return len(raw)
+	}
+
 	if request == nil {
 		return 0
 	}

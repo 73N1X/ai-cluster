@@ -15,9 +15,10 @@ const (
 type inferenceStreamSession struct {
 	mu sync.Mutex
 
-	workerID      string
-	sequence      uint64
-	receivedBytes int
+	workerID          string
+	sequence          uint64
+	receivedBytes     int
+	receivedToolBytes int
 
 	closed bool
 	done   chan struct{}
@@ -123,6 +124,18 @@ func (s *inferenceStreamSession) accept(
 		return fmt.Errorf("invalid stream sequence")
 	}
 
+	toolBytes := 0
+
+	for _, call := range delta.ToolCalls {
+		toolBytes += len(call.Function.Arguments)
+	}
+
+	if s.receivedToolBytes+toolBytes >
+		protocol.MaxInferenceToolsBytes {
+
+		return fmt.Errorf("stream tool output limit exceeded")
+	}
+
 	if s.receivedBytes+len(delta.Content) >
 		protocol.MaxInferenceOutputBytes {
 
@@ -133,6 +146,7 @@ func (s *inferenceStreamSession) accept(
 	case s.deltas <- delta:
 		s.sequence = delta.Sequence
 		s.receivedBytes += len(delta.Content)
+		s.receivedToolBytes += toolBytes
 		return nil
 
 	default:

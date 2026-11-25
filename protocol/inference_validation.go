@@ -12,6 +12,21 @@ func ValidateInferenceRequest(
 		return fmt.Errorf("missing inference request")
 	}
 
+	if UsesInferenceTools(request) {
+
+		if request.BenchmarkProfile != "" {
+			return fmt.Errorf("benchmark tools not supported")
+		}
+
+		if err := ValidateInferenceTools(request); err != nil {
+			return err
+		}
+
+		if InferenceInputBytes(request) > MaxInferencePromptBytes {
+			return fmt.Errorf("structured tool input exceeds limit")
+		}
+	}
+
 	if request.Stream && request.BenchmarkProfile != "" {
 		return fmt.Errorf("streaming unavailable for benchmarks")
 	}

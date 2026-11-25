@@ -20,6 +20,8 @@ type InferenceStreamDelta struct {
 	JobID    string `json:"job_id"`
 	Sequence uint64 `json:"sequence"`
 	Content  string `json:"content"`
+
+	ToolCalls []InferenceToolCallDelta `json:"tool_calls,omitempty"`
 }
 
 func ValidateInferenceStreamDelta(
@@ -42,10 +44,33 @@ func ValidateInferenceStreamDelta(
 		return fmt.Errorf("invalid stream sequence")
 	}
 
-	if len(delta.Content) == 0 ||
-		len(delta.Content) > MaxInferenceDeltaBytes ||
+	if len(delta.Content) == 0 &&
+		len(delta.ToolCalls) == 0 {
+
+		return fmt.Errorf("empty inference delta")
+	}
+
+	if len(delta.Content) > MaxInferenceDeltaBytes ||
 		!utf8.ValidString(delta.Content) {
+
 		return fmt.Errorf("invalid stream content")
+	}
+
+	if len(delta.ToolCalls) > MaxInferenceToolCalls {
+		return fmt.Errorf("too many tool deltas")
+	}
+
+	for _, call := range delta.ToolCalls {
+		if err := ValidateInferenceToolCallDelta(call); err != nil {
+			return err
+		}
+	}
+
+	if len(delta.ToolCalls) != 0 &&
+		len(delta.Content)+InferenceToolDeltaBytes(delta.ToolCalls) >
+			MaxInferenceDeltaBytes {
+
+		return fmt.Errorf("structured stream delta exceeds limit")
 	}
 
 	return nil
