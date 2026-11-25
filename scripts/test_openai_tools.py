@@ -67,7 +67,20 @@ if not model:
         None,
     )
 
-assert model, "Qwen Coder model unavailable"
+assert model, "Test model unavailable"
+
+assert model in {
+    item["id"] for item in models
+}, "Requested model not authorized by catalog"
+
+tool_choice = os.environ.get(
+    "AI_CLUSTER_TEST_TOOL_CHOICE",
+    "required",
+)
+
+assert tool_choice in ("auto", "required")
+
+print("Tool choice:", tool_choice)
 
 print("Model:", model)
 
@@ -113,7 +126,7 @@ base_payload = {
     "model": model,
     "messages": messages,
     "tools": tools,
-    "tool_choice": "required",
+    "tool_choice": tool_choice,
     "parallel_tool_calls": False,
     "temperature": 0.0,
     "max_tokens": 512,
