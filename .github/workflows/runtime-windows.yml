@@ -1,0 +1,208 @@
+name: AI Cluster Runtime - Windows x64
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feat/worker-inference
+    paths:
+      - '.github/workflows/runtime-windows.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: runtime-windows-x64
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 120
+
+    env:
+      UPSTREAM_COMMIT: fd24ee26ade8e39a1722aac1b08976fec29f5e17
+      PATCH_SHA256: 05fe7fa0da4a5e34bb9d916a768f71d62cac01ed600cb02499e06f4fa755fe4a
+      RUNTIME_VERSION: b12674-ac1
+
+    steps:
+      - name: Checkout AI Cluster
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Checkout pinned llama.cpp
+        uses: actions/checkout@v6
+        with:
+          repository: ggml-org/llama.cpp
+          ref: fd24ee26ade8e39a1722aac1b08976fec29f5e17
+          path: upstream
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Verify source and apply patch
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          $patch = Join-Path $env:GITHUB_WORKSPACE `
+            "runtimes/llama.cpp/patches/tool-calling-required.patch"
+
+          $hash = (Get-FileHash $patch -Algorithm SHA256).Hash.ToLower()
+
+          if ($hash -ne $env:PATCH_SHA256) {
+            throw "Patch SHA256 mismatch"
+          }
+
+          Set-Location upstream
+
+          $commit = (git rev-parse HEAD).Trim()
+
+          if ($commit -ne $env:UPSTREAM_COMMIT) {
+            throw "Upstream revision mismatch"
+          }
+
+          git apply --check $patch
+          if ($LASTEXITCODE -ne 0) { throw "Patch check failed" }
+
+          git apply $patch
+          if ($LASTEXITCODE -ne 0) { throw "Patch application failed" }
+
+          git diff --check
+          if ($LASTEXITCODE -ne 0) { throw "Invalid source changes" }
+
+          git diff --stat
+
+      - name: Install Ninja
+        shell: pwsh
+        run: |
+          choco install ninja -y
+          if ($LASTEXITCODE -ne 0) { throw "Ninja installation failed" }
+
+      - name: Install LLVM
+        shell: pwsh
+        run: |
+          choco install llvm --version=22.1.8 -y
+          if ($LASTEXITCODE -ne 0) { throw "LLVM installation failed" }
+
+          "C:\Program Files\LLVM\bin" >> $env:GITHUB_PATH
+
+      - name: Configure and build runtime
+        shell: cmd
+        working-directory: upstream
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Auxiliary\Build\vcvarsall.bat" x64
+          if errorlevel 1 exit /b 1
+
+          cmake -S . -B build -G "Ninja Multi-Config" ^
+            -DCMAKE_TOOLCHAIN_FILE=cmake/x64-windows-llvm.cmake ^
+            -DBUILD_SHARED_LIBS=ON ^
+            -DLLAMA_BUILD_BORINGSSL=ON ^
+            -DGGML_NATIVE=OFF ^
+            -DGGML_BACKEND_DL=ON ^
+            -DGGML_CPU_ALL_VARIANTS=ON ^
+            -DGGML_OPENMP=ON ^
+            -DGGML_OPENMP_FETCH=ON ^
+            -DLLAMA_BUILD_EXAMPLES=OFF ^
+            -DLLAMA_BUILD_TESTS=ON ^
+            -DLLAMA_BUILD_TOOLS=ON ^
+            -DLLAMA_BUILD_SERVER=ON ^
+            -DGGML_RPC=ON ^
+            -DLLAMA_CONNECT=ON ^
+            -DGGML_CUDA=OFF ^
+            -DGGML_VULKAN=OFF
+
+          if errorlevel 1 exit /b 1
+
+          cmake --build build --config Release
+          if errorlevel 1 exit /b 1
+
+      - name: Native parser regression
+        shell: pwsh
+        working-directory: upstream
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          & ".\build\bin\Release\test-chat-auto-parser.exe"
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Native parser regression failed"
+          }
+
+      - name: Verify runtime executables
+        shell: pwsh
+        working-directory: upstream
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          $bin = ".\build\bin\Release"
+
+          $required = @(
+            "llama-server.exe",
+            "llama-cli.exe",
+            "llama-bench.exe",
+            "llama-common.dll",
+            "llama.dll",
+            "ggml.dll",
+            "ggml-base.dll",
+            "ggml-rpc.dll"
+          )
+
+          foreach ($file in $required) {
+            if (!(Test-Path (Join-Path $bin $file))) {
+              throw "Missing runtime file: $file"
+            }
+          }
+
+          & "$bin\llama-server.exe" --version
+          if ($LASTEXITCODE -ne 0) { throw "Server probe failed" }
+
+          & "$bin\llama-server.exe" --list-devices
+          if ($LASTEXITCODE -ne 0) { throw "Device probe failed" }
+
+      - name: Package runtime
+        shell: pwsh
+        working-directory: upstream
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          $bin = ".\build\bin\Release"
+
+          New-Item -ItemType Directory -Force package | Out-Null
+
+          Get-ChildItem $bin -File | Where-Object {
+            $_.Name -notlike "test-*" -and (
+              $_.Extension -in @(".exe", ".dll") -or
+              $_.Name -like "LICENSE*"
+            )
+          } | Copy-Item -Destination package
+
+          Copy-Item LICENSE package\LICENSE-llama.cpp
+
+          $archive = "llama-b12674-ac1-bin-win-base-x64.zip"
+
+          & 7z a -tzip $archive ".\package\*"
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Packaging failed"
+          }
+
+          $hash = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLower()
+
+          "$hash  $archive" |
+            Set-Content "$archive.sha256" -Encoding ascii
+
+          Get-ChildItem package |
+            Select-Object Name, Length
+
+          Get-Content "$archive.sha256"
+
+      - name: Upload experimental runtime
+        uses: actions/upload-artifact@v7
+        with:
+          name: llama-b12674-ac1-win-base-x64
+          path: |
+            upstream/llama-b12674-ac1-bin-win-base-x64.zip
+            upstream/llama-b12674-ac1-bin-win-base-x64.zip.sha256
+          if-no-files-found: error
+          retention-days: 7
