@@ -110,33 +110,42 @@ func scheduleModelProvision(
 		return nil, nil
 	}
 
-	modelID := automaticModelID()
-
-	if modelID == "" {
-		return nil, nil
-	}
-
-	if nodeHasVerifiedModel(
-		node, modelID,
-	) {
-		return nil, nil
-	}
-
-	selected := masterModelDistribution(
-		modelID,
-	)
-
-	if selected == nil {
-		return nil, nil
-	}
-
 	sequence := masterModelCatalog.Sequence
 
-	if !modelJobCompatible(
-		node,
-		selected.ID,
-		sequence,
-	) {
+	var selected *protocol.ModelDistribution
+
+	for _, modelID := range automaticModelIDs() {
+		if nodeHasVerifiedModel(node, modelID) {
+			continue
+		}
+
+		candidate := masterModelDistribution(modelID)
+
+		if candidate == nil {
+			continue
+		}
+
+		if !modelJobCompatible(node, candidate.ID, sequence) {
+			continue
+		}
+
+		allowed, err := modelProvisioningRetryAllowed(
+			ctx, tx, workerID, candidate.ID, sequence,
+		)
+
+		if err != nil {
+			return nil, err
+		}
+
+		if !allowed {
+			continue
+		}
+
+		selected = candidate
+		break
+	}
+
+	if selected == nil {
 		return nil, nil
 	}
 
@@ -180,18 +189,6 @@ func scheduleModelProvision(
 
 	if workerActive != 0 {
 		return nil, nil
-	}
-
-	allowed, err := modelProvisioningRetryAllowed(
-		ctx,
-		tx,
-		workerID,
-		selected.ID,
-		sequence,
-	)
-
-	if err != nil || !allowed {
-		return nil, err
 	}
 
 	id, err := generateSecret()

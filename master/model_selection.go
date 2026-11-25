@@ -3,11 +3,36 @@ package main
 import (
 	"ai-cluster/protocol"
 	"os"
+	"strings"
 	"time"
 )
 
 func automaticModelID() string {
 	return os.Getenv("CLUSTER_AUTO_MODEL")
+}
+
+func automaticModelIDs() []string {
+	raw := os.Getenv("CLUSTER_AUTO_MODELS")
+
+	if strings.TrimSpace(raw) == "" {
+		raw = automaticModelID()
+	}
+
+	ids := make([]string, 0)
+	seen := make(map[string]bool)
+
+	for _, value := range strings.Split(raw, ",") {
+		id := strings.TrimSpace(value)
+
+		if id == "" || seen[id] {
+			continue
+		}
+
+		seen[id] = true
+		ids = append(ids, id)
+	}
+
+	return ids
 }
 
 func modelNodeReady(
