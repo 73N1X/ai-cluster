@@ -87,8 +87,9 @@ func (c *inferenceClient) streamCompletion(
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return response, fmt.Errorf(
-			"native streaming HTTP %d", resp.StatusCode,
+		return response, readNativeInferenceError(
+			resp.StatusCode,
+			resp.Body,
 		)
 	}
 
@@ -270,7 +271,10 @@ func readNativeInferenceStream(
 		if len(chunk.Error) != 0 &&
 			string(chunk.Error) != "null" {
 
-			return response, fmt.Errorf("native stream error")
+			return response, classifyNativeInferenceError(
+				http.StatusBadRequest,
+				chunk.Error,
+			)
 		}
 
 		if len(chunk.Choices) > 1 {

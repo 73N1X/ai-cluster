@@ -135,3 +135,67 @@ func TestNativeInferenceStreamCancellation(t *testing.T) {
 		t.Fatal("Stream cancellation was not propagated")
 	}
 }
+
+func TestNativeStreamContextExceeded(t *testing.T) {
+
+	input := `data: {"error":{"type":"exceed_context_size_error","message":"private prompt data"}}
+
+`
+
+	_, err := readNativeInferenceStream(
+		context.Background(),
+		strings.NewReader(input),
+		func(string) error {
+			t.Fatal("Unexpected content delivery")
+			return nil
+		},
+	)
+
+	if !errors.Is(err, errNativeContextExceeded) {
+
+		t.Fatalf(
+			"Incorrect context error classification: %v",
+			err,
+		)
+	}
+
+	if strings.Contains(
+		err.Error(),
+		"private prompt data",
+	) {
+
+		t.Fatal("Private native stream error leaked")
+	}
+}
+
+func TestNativeStreamUnknownError(t *testing.T) {
+
+	input := `data: {"error":{"type":"server_error","message":"private internal data"}}
+
+`
+
+	_, err := readNativeInferenceStream(
+		context.Background(),
+		strings.NewReader(input),
+		func(string) error {
+			t.Fatal("Unexpected content delivery")
+			return nil
+		},
+	)
+
+	if err == nil {
+		t.Fatal("Native server error ignored")
+	}
+
+	if errors.Is(err, errNativeContextExceeded) {
+		t.Fatal("Server error misclassified as context overflow")
+	}
+
+	if strings.Contains(
+		err.Error(),
+		"private internal data",
+	) {
+
+		t.Fatal("Private native stream error leaked")
+	}
+}

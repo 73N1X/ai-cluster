@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"log"
 	"net"
@@ -304,10 +305,10 @@ func (m *inferenceEngineManager) Execute(
 		protocol.InferenceEngineBusy,
 	)
 
-	successful := false
+	retainEngine := false
 
 	defer func() {
-		if !successful ||
+		if !retainEngine ||
 			!persistent ||
 			!engine.alive() ||
 			ctx.Err() != nil ||
@@ -349,6 +350,27 @@ func (m *inferenceEngineManager) Execute(
 	)
 
 	if err != nil {
+
+		if errors.Is(err, errNativeContextExceeded) &&
+			persistent &&
+			engine.alive() &&
+			ctx.Err() == nil {
+
+			healthy, healthErr := engine.client.health(ctx)
+
+			if healthErr == nil && healthy {
+
+				if cleanupErr := engine.client.clearRequestState(ctx); cleanupErr == nil {
+
+					retainEngine = true
+
+					log.Print(
+						"Inference context rejected; healthy engine retained",
+					)
+				}
+			}
+		}
+
 		return result, err
 	}
 
@@ -437,7 +459,7 @@ func (m *inferenceEngineManager) Execute(
 		engine.reusedRequests++
 	}
 
-	successful = true
+	retainEngine = true
 
 	return result, nil
 }

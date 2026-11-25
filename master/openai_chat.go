@@ -234,6 +234,17 @@ func openAIChatCompletions(
 			return
 		}
 
+		if isOpenAIContextExceeded(err) {
+
+			w.Header().Set("Cache-Control", "no-store")
+
+			respond(w, 400,
+				openAIContextErrorPayload(),
+			)
+
+			return
+		}
+
 		openAIError(w, 502,
 			"Inference execution failed",
 			"server_error", "inference_failed")
@@ -316,7 +327,12 @@ func awaitOpenAIInference(
 
 			return result.Inference, nil
 
-		case protocol.JobFailed, protocol.JobExpired:
+		case protocol.JobFailed:
+			return nil, storedInferenceFailure(
+				jobID, payload.String,
+			)
+
+		case protocol.JobExpired:
 			return nil, fmt.Errorf("inference terminated")
 
 		case protocol.JobQueued,

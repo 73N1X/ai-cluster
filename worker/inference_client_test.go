@@ -4,6 +4,7 @@ import (
 	"ai-cluster/protocol"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -22,6 +23,12 @@ func TestInferenceHTTPClient(t *testing.T) {
 
 	var ready atomic.Bool
 	var invalidResponse atomic.Bool
+	var contextOverflow atomic.Bool
+	var tokenizerFailure atomic.Bool
+
+	var generationCalls atomic.Int32
+	var templateCalls atomic.Int32
+	var tokenizerCalls atomic.Int32
 
 	mux := http.NewServeMux()
 
@@ -56,6 +63,109 @@ func TestInferenceHTTPClient(t *testing.T) {
 	)
 
 	mux.HandleFunc(
+		"/apply-template",
+		func(w http.ResponseWriter, r *http.Request) {
+
+			if r.Method != http.MethodPost ||
+				r.Header.Get("Authorization") != "Bearer "+apiKey {
+
+				w.WriteHeader(400)
+				return
+			}
+
+			var request inferenceChatRequest
+
+			if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+				w.WriteHeader(400)
+				return
+			}
+
+			if request.Model != modelID ||
+				request.MaxTokens != 128 ||
+				len(request.Messages) != 1 ||
+				request.Messages[0].Role != "user" ||
+				request.Messages[0].Content != "Write a Go function." {
+
+				w.WriteHeader(400)
+				return
+			}
+
+			templateCalls.Add(1)
+
+			w.Header().Set("Content-Type", "application/json")
+
+			json.NewEncoder(w).Encode(map[string]string{
+				"prompt": "rendered test prompt",
+			})
+		},
+	)
+
+	mux.HandleFunc(
+		"/tokenize",
+		func(w http.ResponseWriter, r *http.Request) {
+
+			if r.Method != http.MethodPost ||
+				r.Header.Get("Authorization") != "Bearer "+apiKey {
+
+				w.WriteHeader(400)
+				return
+			}
+
+			var request struct {
+				Content      string `json:"content"`
+				AddSpecial   bool   `json:"add_special"`
+				ParseSpecial bool   `json:"parse_special"`
+				WithPieces   bool   `json:"with_pieces"`
+			}
+
+			if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+				w.WriteHeader(400)
+				return
+			}
+
+			if request.Content != "rendered test prompt" ||
+				!request.AddSpecial ||
+				!request.ParseSpecial ||
+				request.WithPieces {
+
+				w.WriteHeader(400)
+				return
+			}
+
+			tokenizerCalls.Add(1)
+
+			if tokenizerFailure.Load() {
+
+				w.WriteHeader(500)
+
+				fmt.Fprint(w,
+					`{"error":{"message":"private prompt data"}}`,
+				)
+
+				return
+			}
+
+			count := 20
+
+			if contextOverflow.Load() {
+				count = 1921
+			}
+
+			tokens := make([]int, count)
+
+			for i := range tokens {
+				tokens[i] = i + 1
+			}
+
+			w.Header().Set("Content-Type", "application/json")
+
+			json.NewEncoder(w).Encode(map[string]any{
+				"tokens": tokens,
+			})
+		},
+	)
+
+	mux.HandleFunc(
 		"/v1/chat/completions",
 		func(w http.ResponseWriter, r *http.Request) {
 
@@ -84,6 +194,8 @@ func TestInferenceHTTPClient(t *testing.T) {
 				w.WriteHeader(400)
 				return
 			}
+
+			generationCalls.Add(1)
 
 			if invalidResponse.Load() {
 				fmt.Fprint(w, `{"choices":[]}`)
@@ -205,6 +317,71 @@ func TestInferenceHTTPClient(t *testing.T) {
 	t.Log("Generated text:", result.Text)
 	t.Log("Generated tokens:", result.GeneratedTokens)
 	t.Log("Tokens per second:", result.TokensPerSecond)
+
+	if templateCalls.Load() != 1 ||
+		tokenizerCalls.Load() != 1 ||
+		generationCalls.Load() != 1 {
+
+		t.Fatal("Incorrect native preflight execution")
+	}
+
+	t.Log("Native template and tokenizer execution verified")
+
+	contextOverflow.Store(true)
+
+	for _, stream := range []bool{false, true} {
+
+		oversized := *request
+		oversized.Stream = stream
+
+		_, err := client.complete(
+			ctx,
+			modelID,
+			"test-runtime",
+			&oversized,
+		)
+
+		if !errors.Is(err, errNativeContextExceeded) {
+
+			t.Fatalf(
+				"Context overflow not rejected: stream=%t error=%v",
+				stream, err,
+			)
+		}
+
+		if generationCalls.Load() != 1 {
+			t.Fatal("Oversized request reached generation")
+		}
+	}
+
+	contextOverflow.Store(false)
+
+	t.Log("Context overflow blocked before generation in both modes")
+
+	tokenizerFailure.Store(true)
+
+	_, err = client.complete(
+		ctx,
+		modelID,
+		"test-runtime",
+		request,
+	)
+
+	if err == nil {
+		t.Fatal("Tokenizer failure accepted")
+	}
+
+	if strings.Contains(err.Error(), "private prompt data") {
+		t.Fatal("Private tokenizer error leaked")
+	}
+
+	if generationCalls.Load() != 1 {
+		t.Fatal("Tokenizer failure reached generation")
+	}
+
+	tokenizerFailure.Store(false)
+
+	t.Log("Tokenizer failure safely rejected")
 
 	invalidResponse.Store(true)
 

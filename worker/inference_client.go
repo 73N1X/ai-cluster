@@ -262,6 +262,18 @@ func (c *inferenceClient) complete(
 		Stream: false,
 	}
 
+	if request.BenchmarkProfile == "" {
+
+		if err := c.preflightNativeContext(
+			ctx,
+			payload,
+			request.ContextTokens,
+		); err != nil {
+
+			return result, err
+		}
+	}
+
 	started := time.Now()
 
 	var response inferenceChatResponse
@@ -289,8 +301,8 @@ func (c *inferenceClient) complete(
 		}
 
 		if status != http.StatusOK {
-			return result, fmt.Errorf(
-				"inference completion HTTP %d", status,
+			return result, classifyNativeInferenceError(
+				status, raw,
 			)
 		}
 

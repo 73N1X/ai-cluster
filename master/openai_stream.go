@@ -196,6 +196,12 @@ func serveOpenAIStream(
 		case final := <-completed:
 
 			if final.err != nil || final.result == nil {
+
+				if isOpenAIContextExceeded(final.err) {
+					_ = write(openAIContextErrorPayload())
+					return
+				}
+
 				streamError("Inference execution failed")
 				return
 			}
