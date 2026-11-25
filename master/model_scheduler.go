@@ -115,6 +115,10 @@ func scheduleModelProvision(
 	var selected *protocol.ModelDistribution
 
 	for _, modelID := range automaticModelIDs() {
+		if !automaticModelAllowed(workerID, modelID) {
+			continue
+		}
+
 		if nodeHasVerifiedModel(node, modelID) {
 			continue
 		}

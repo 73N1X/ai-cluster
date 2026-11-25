@@ -152,3 +152,28 @@ func modelJobCompatible(
 
 	return false
 }
+
+func automaticModelAllowed(
+	workerID string,
+	modelID string,
+) bool {
+
+	targetedModel := strings.TrimSpace(
+		os.Getenv("CLUSTER_TARGETED_MODEL"),
+	)
+
+	if targetedModel == "" || modelID != targetedModel {
+		return true
+	}
+
+	for _, id := range strings.Split(
+		os.Getenv("CLUSTER_TARGETED_MODEL_WORKERS"), ",",
+	) {
+		if strings.TrimSpace(id) == workerID &&
+			workerID != "" {
+			return true
+		}
+	}
+
+	return false
+}

@@ -7,11 +7,18 @@ const (
 	MaxInferenceToolCalls = 32
 
 	MaxInferenceToolNameBytes        = 64
-	MaxInferenceToolDescriptionBytes = 8192
+	MaxInferenceToolDescriptionBytes = 32 * 1024
 	MaxInferenceToolSchemaBytes      = 32768
 	MaxInferenceToolArgumentsBytes   = 32768
 	MaxInferenceToolCallIDBytes      = 128
 	MaxInferenceToolsBytes           = 128 * 1024
+
+	MaxInferenceToolDefinitionsBytes = 256 * 1024
+	MaxInferenceStructuredInputBytes = 256 * 1024
+
+	LegacyInferenceToolDescriptionBytes = 8 * 1024
+	LegacyInferenceToolDefinitionsBytes = 128 * 1024
+	LegacyInferenceStructuredInputBytes = 128 * 1024
 )
 
 type InferenceTool struct {

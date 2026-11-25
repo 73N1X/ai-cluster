@@ -84,16 +84,15 @@ func validateModelJobResult(
 	switch result.Status {
 
 	case protocol.JobCompleted:
-		distribution := masterModelDistribution(
+		distribution, err := modelResultDistribution(
 			job.ModelID,
+			job.CatalogSequence,
 		)
 
-		if masterModelCatalog == nil ||
-			masterModelCatalog.Sequence !=
-				job.CatalogSequence ||
-			distribution == nil {
+		if err != nil {
 			return fmt.Errorf(
-				"authorized model catalog unavailable",
+				"authorized model catalog unavailable: %w",
+				err,
 			)
 		}
 

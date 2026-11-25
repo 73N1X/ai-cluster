@@ -22,7 +22,7 @@ func ValidateInferenceRequest(
 			return err
 		}
 
-		if InferenceInputBytes(request) > MaxInferencePromptBytes {
+		if InferenceInputBytes(request) > MaxInferenceStructuredInputBytes {
 			return fmt.Errorf("structured tool input exceeds limit")
 		}
 	}

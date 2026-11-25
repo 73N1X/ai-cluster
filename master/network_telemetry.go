@@ -36,6 +36,11 @@ func validateNetworkTelemetry(node *protocol.Node) error {
 
 	capabilities := node.Capabilities
 
+	if capabilities.ExtendedToolInput &&
+		!capabilities.ToolCalling {
+		return fmt.Errorf("extended tool input requires tool calling")
+	}
+
 	if capabilities.ToolCalling &&
 		(!capabilities.ChatMessages ||
 			!capabilities.InferenceExecution) {

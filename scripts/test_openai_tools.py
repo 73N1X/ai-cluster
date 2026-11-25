@@ -26,6 +26,7 @@ def request(path, payload=None):
     headers = {
         "Authorization": f"Bearer {KEY}",
         "Content-Type": "application/json",
+        "User-Agent": "AICluster-Integration-Test/1.0",
     }
 
     body = None

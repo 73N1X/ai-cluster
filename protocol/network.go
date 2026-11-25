@@ -20,6 +20,8 @@ type WorkerCapabilities struct {
 
 	ToolCalling bool `json:"tool_calling,omitempty"`
 
+	ExtendedToolInput bool `json:"extended_tool_input,omitempty"`
+
 	ChatMessages       bool `json:"chat_messages,omitempty"`
 	InferenceStreaming bool `json:"inference_streaming,omitempty"`
 

@@ -14,6 +14,11 @@ func inferenceRequestSupported(
 
 	caps := node.Capabilities
 
+	if protocol.RequiresExtendedToolInput(request) &&
+		!caps.ExtendedToolInput {
+		return false
+	}
+
 	if protocol.UsesInferenceTools(request) &&
 		!caps.ToolCalling {
 		return false

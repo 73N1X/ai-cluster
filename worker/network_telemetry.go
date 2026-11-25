@@ -185,6 +185,11 @@ func workerCapabilities() *protocol.WorkerCapabilities {
 			runtime.GOARCH == "amd64" &&
 			!benchmarkEnabled &&
 			remoteExecutorReady.Load(),
+		ExtendedToolInput: runtime.GOOS == "windows" &&
+			runtime.GOARCH == "amd64" &&
+			!benchmarkEnabled &&
+			remoteExecutorReady.Load(),
+
 		ToolCalling: runtime.GOOS == "windows" &&
 			runtime.GOARCH == "amd64" &&
 			!benchmarkEnabled &&

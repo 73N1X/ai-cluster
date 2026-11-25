@@ -93,7 +93,7 @@ func ValidateInferenceTools(
 
 	raw, err := json.Marshal(request.Tools)
 
-	if err != nil || len(raw) > MaxInferenceToolsBytes {
+	if err != nil || len(raw) > MaxInferenceToolDefinitionsBytes {
 		return fmt.Errorf("tool definitions exceed size limit")
 	}
 

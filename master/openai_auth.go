@@ -100,6 +100,8 @@ func openAIAuth(next http.HandlerFunc) http.HandlerFunc {
 				strings.TrimPrefix(authorization, "Bearer "),
 			) {
 
+			logOpenAIAuthRejection(r)
+
 			openAIError(
 				w, 401,
 				"Invalid API key",

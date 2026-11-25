@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -18,8 +19,8 @@ type openAIStreamOptions struct {
 type openAIChatRequest struct {
 	StreamOptions *openAIStreamOptions `json:"stream_options,omitempty"`
 
-	Model    string                      `json:"model"`
-	Messages []protocol.InferenceMessage `json:"messages"`
+	Model    string               `json:"model"`
+	Messages []openAIMessageInput `json:"messages"`
 
 	Tools []protocol.InferenceTool `json:"tools,omitempty"`
 
@@ -47,6 +48,7 @@ func openAIChatCompletions(
 	var request openAIChatRequest
 
 	if err := decoder.Decode(&request); err != nil {
+		logOpenAIDecodeError(err)
 		openAIError(w, 400,
 			"Invalid or unsupported chat request",
 			"invalid_request_error", "invalid_request")
@@ -57,6 +59,16 @@ func openAIChatCompletions(
 		openAIError(w, 400,
 			"Invalid request body",
 			"invalid_request_error", "invalid_request")
+		return
+	}
+
+	messages, err := normalizeOpenAIMessages(
+		request.Messages,
+	)
+
+	if err != nil {
+		openAIError(w, 400, err.Error(),
+			"invalid_request_error", "invalid_parameter")
 		return
 	}
 
@@ -116,7 +128,7 @@ func openAIChatCompletions(
 
 	contextTokens := openAIContextLimitForRequest(
 		&protocol.InferenceRequest{
-			Messages:          request.Messages,
+			Messages:          messages,
 			Tools:             request.Tools,
 			ToolChoice:        request.ToolChoice,
 			ParallelToolCalls: request.ParallelToolCalls,
@@ -130,7 +142,7 @@ func openAIChatCompletions(
 
 	inference := &protocol.InferenceRequest{
 		Stream:   request.Stream,
-		Messages: request.Messages,
+		Messages: messages,
 
 		Tools:             request.Tools,
 		ToolChoice:        request.ToolChoice,
@@ -139,6 +151,10 @@ func openAIChatCompletions(
 		ContextTokens: contextTokens,
 		MaxTokens:     maxTokens,
 		Temperature:   temperature,
+	}
+
+	if strings.HasPrefix(r.UserAgent(), "Kilo-Code/") {
+		logOpenAIRequestMetrics(inference)
 	}
 
 	if err := protocol.ValidateInferenceRequest(inference); err != nil {
