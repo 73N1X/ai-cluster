@@ -3,6 +3,10 @@ package protocol
 import "time"
 
 type GPU struct {
+	UUID              string `json:"uuid,omitempty"`
+	DriverVersion     string `json:"driver_version,omitempty"`
+	ComputeCapability string `json:"compute_capability,omitempty"`
+
 	Name        string `json:"name"`
 	Vendor      string `json:"vendor"`
 	Backend     string `json:"backend"`
@@ -11,6 +15,13 @@ type GPU struct {
 }
 
 type Node struct {
+	Availability *WorkerAvailabilityReport `json:"availability,omitempty"`
+
+	Compute *ComputeTelemetry `json:"compute,omitempty"`
+
+	Capabilities *WorkerCapabilities `json:"capabilities,omitempty"`
+	Network      *NetworkTelemetry   `json:"network,omitempty"`
+
 	ID         string    `json:"id"`
 	Hostname   string    `json:"hostname"`
 	OS         string    `json:"os"`

@@ -1,0 +1,3 @@
+import Link from 'next/link'
+import PublicNav from '@/components/public-nav'
+export default function DocsPage(){return <main className="public-site"><PublicNav/><section className="web-message"><div className="public-eyebrow">PRODUCTION DOCUMENTATION</div><h1>Join Inferion</h1><p>Create an account with an account invitation. In your dashboard, generate a separate, one-time Worker invitation and paste it into Inferion Desktop. Your Worker will register with the production Master.</p><p>Use Windows x64, WebView2, compatible GPU drivers and enough disk space. Stable uses independent data. Do not run DEV and stable Workers simultaneously on the same hardware.</p><Link className="public-cta" href="/download">Download and requirements</Link></section></main>}

@@ -1,0 +1,26 @@
+--- a/common/chat-auto-parser-generator.cpp
++++ b/common/chat-auto-parser-generator.cpp
+@@ -226,7 +226,11 @@
+             format.per_call_start, format.per_call_end, inputs.tools, inputs.parallel_tool_calls,
+             inputs.tool_choice == COMMON_CHAT_TOOL_CHOICE_REQUIRED, name_field, args_field, format.tools_array_wrapped,
+             format.fun_name_is_key, format.id_field, format.gen_id_field, format.parameter_order, format.openai_wrapper_trigger);
+-        tools_parser = p.trigger_rule("tool-calls", p.one_or_more(single_tool_parser + p.space()));
++        tools_parser = p.trigger_rule(
++            "tool-calls",
++            inputs.parallel_tool_calls
++                ? p.one_or_more(single_tool_parser + p.space())
++                : single_tool_parser + p.space());
+     } else {
+         tools_parser = p.standard_json_tools(
+             format.section_start, format.section_end, inputs.tools, inputs.parallel_tool_calls,
+@@ -247,6 +251,10 @@
+         tool_start = format.per_call_start;
+     }
+ 
++    if (inputs.tool_choice == COMMON_CHAT_TOOL_CHOICE_REQUIRED) {
++        return ctx.reasoning_parser + tools_parser + p.end();
++    }
++
+     return ctx.reasoning_parser + p.optional(p.content(p.until(tool_start))) + tools_parser + p.end();
+ }
+ 

@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -94,6 +95,10 @@ func enrollNode(w http.ResponseWriter, r *http.Request) {
 	node, ok := decodeNode(w, r)
 	if !ok {
 		return
+	}
+
+	if err := validateComputeTelemetry(&node); err != nil {
+		node.Compute = nil
 	}
 
 	credential, err := generateSecret()
@@ -209,6 +214,10 @@ func authenticatedHeartbeat(
 		return
 	}
 
+	if err := validateComputeTelemetry(&node); err != nil {
+		node.Compute = nil
+	}
+
 	hash := hashSecret(credential)
 
 	var registered int64
@@ -233,6 +242,13 @@ func authenticatedHeartbeat(
 	node.Registered = time.Unix(registered, 0).UTC()
 	node.LastSeen = time.Now().UTC()
 	node.Address = ""
+
+	if err := validateNetworkTelemetry(&node); err != nil {
+		log.Printf("Node network telemetry rejected: %v", err)
+
+		apiError(w, 400, err.Error())
+		return
+	}
 
 	payload, err := json.Marshal(node)
 	if err != nil {
@@ -265,8 +281,20 @@ func authenticatedHeartbeat(
 		return
 	}
 
-	respond(w, 200, map[string]string{
-		"status": "ok",
+	job, err := dispatchJob(
+		r.Context(), node, hash,
+	)
+
+	if err != nil {
+		apiError(w, 500, "job dispatch failed")
+		return
+	}
+
+	w.Header().Set("Cache-Control", "no-store")
+
+	respond(w, 200, protocol.HeartbeatResponse{
+		Status: "ok",
+		Job:    job,
 	})
 }
 

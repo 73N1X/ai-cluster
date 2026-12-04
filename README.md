@@ -40,7 +40,7 @@ Inferion is not a model, a training framework, or a replacement for llama.cpp. I
 
 ## Architecture
 
-> **Source availability:** This README also describes development milestones. The current default branch may contain an earlier implementation; the documented milestone results do not establish that all described capabilities are present in `main`. Check the available source and references before attempting to reproduce a milestone.
+> **Source availability:** The public branch contains a consolidated development snapshot. Some documented milestones, deployment tools and independently built components may require additional integration or validation.
 
 ```mermaid
 flowchart TB
@@ -438,3 +438,19 @@ Inferion is under active development. Original project code in this repository i
 *Independent nodes. Collective intelligence.*
 
 </div>
+
+
+## Public development snapshot
+
+The public source includes the Go control plane,
+Worker, shared protocol, IPC, hardware telemetry,
+model/runtime catalog infrastructure, distributed
+execution development, and selected Desktop,
+Launcher, Installer and Web source components.
+
+This is a development snapshot, not a production
+binary release. Experimental functionality is not
+represented as universally supported or production-ready.
+
+See [PUBLIC_SOURCE.md](PUBLIC_SOURCE.md) for
+publication scope and build limitations.

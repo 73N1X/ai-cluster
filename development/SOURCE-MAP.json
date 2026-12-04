@@ -1,0 +1,55 @@
+{
+  "created_at": "2026-11-27T00:19:10.086445+00:00",
+  "production_master": "0.8.44",
+  "production_master_sha256": "40ed4af3e6979e862bebdda07fd1233ecda876e93f9ccea964fdb78702015694",
+  "stable_worker": "0.8.34",
+  "stable_desktop": "0.1.4",
+  "stable_installer": "0.8.34",
+  "master_development_is_deployed": true,
+  "native_engine_consolidated": true,
+  "sources": {
+    "master": {
+      "original": "/opt/inferion-distributed-r1.RAUANJ/api-keys-0838.h9hCzK/master-src",
+      "development": "/opt/ai-cluster/development/master",
+      "git_commit": "4e8e33143730dc7f0470ff23c15feff60a138b0d",
+      "type": "consolidated_git_source"
+    },
+    "worker": {
+      "original": "/opt/inferion-distributed-r1.RAUANJ/elastic-dynamic-0830.AZm4OC/worker-src",
+      "development": "/opt/ai-cluster/development/worker",
+      "git_commit": "b4fc84df158f13ad9434f6825d074905eb199c7f",
+      "type": "consolidated_git_source"
+    },
+    "web": {
+      "original": "/opt/inferion-web-apikeys.2ll2Yt",
+      "development": "/opt/ai-cluster/development/web",
+      "git_commit": null,
+      "type": "physical_source_copy"
+    },
+    "installer": {
+      "original": "/opt/inferion-distributed-r1.RAUANJ/elastic-dynamic-0830.AZm4OC/installer",
+      "development": "/opt/ai-cluster/development/installer",
+      "git_commit": null,
+      "type": "physical_source_copy"
+    },
+    "engine": {
+      "original": "/opt/ai-cluster/toolchain/inferion-engine",
+      "development": "/opt/ai-cluster/development/engine",
+      "type": "reference_to_native_engine"
+    },
+    "desktop": {
+      "original": "/opt/inferion-launcher-r5.zjDt5q/gui",
+      "development": "/opt/ai-cluster/development/desktop",
+      "type": "physical_source_copy",
+      "qualification": "recovered_source_candidate"
+    },
+    "launcher": {
+      "original": "/opt/inferion-launcher-r5.zjDt5q/gui/launcher",
+      "development": "/opt/ai-cluster/development/launcher",
+      "type": "shared_desktop_module"
+    }
+  },
+  "web_production": "/opt/inferion-web-apikeys.2ll2Yt",
+  "updated_at": "2026-11-27T06:51:54.927933+00:00",
+  "model_catalog_sequence": 3
+}

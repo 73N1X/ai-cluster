@@ -1,0 +1,52 @@
+diff --git a/ggml/src/ggml-vulkan/ggml-vulkan.cpp b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
+index 0711166..2942142 100644
+--- a/ggml/src/ggml-vulkan/ggml-vulkan.cpp
++++ b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
+@@ -16551,7 +16551,47 @@ static std::string ggml_backend_vk_get_device_pci_id(int device_idx) {
+     }
+ 
+     if (!ext_support) {
++#ifdef _WIN32
++        // Windows drivers may expose a valid adapter LUID
++        // without implementing VK_EXT_pci_bus_info.
++        vk::PhysicalDeviceProperties2 identity_props = {};
++        vk::PhysicalDeviceIDProperties identity = {};
++
++        identity_props.pNext = &identity;
++        device.getProperties2(&identity_props);
++
++        if (!identity.deviceLUIDValid ||
++                identity.deviceNodeMask == 0) {
++            return "";
++        }
++
++        bool nonzero = false;
++        char luid_hex[17] = {};
++
++        for (size_t i = 0; i < 8; ++i) {
++            const unsigned int byte =
++                static_cast<unsigned int>(identity.deviceLUID[i]);
++
++            nonzero = nonzero || byte != 0;
++
++            snprintf(
++                luid_hex + i * 2,
++                sizeof(luid_hex) - i * 2,
++                "%02x",
++                byte
++            );
++        }
++
++        if (!nonzero) {
++            return "";
++        }
++
++        return std::string("luid/") +
++            luid_hex + "/" +
++            std::to_string(identity.deviceNodeMask);
++#else
+         return "";
++#endif
+     }
+ 
+     vk::PhysicalDeviceProperties2 props = {};

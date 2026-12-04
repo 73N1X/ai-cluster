@@ -1,0 +1,144 @@
+.telemetry-view {
+    min-width: 0;
+}
+
+.telemetry-description {
+    color: #536176;
+    font-size: 13px;
+    margin: 0 0 15px;
+}
+
+.telemetry-tabs {
+    display: flex;
+    gap: 23px;
+    border-bottom: 1px solid #dfe4ed;
+    margin-bottom: 18px;
+}
+
+.telemetry-tabs button {
+    background: transparent;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    padding: 10px 2px;
+    font: inherit;
+    font-size: 14px;
+    color: #596579;
+    cursor: pointer;
+}
+
+.telemetry-tabs button.active {
+    color: #454fca;
+    font-weight: 600;
+    border-bottom-color: #454fca;
+}
+
+.telemetry-tabs button:focus-visible {
+    outline: 2px solid #454fca;
+    outline-offset: 2px;
+}
+
+.telemetry-device-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 16px;
+    padding: 16px 0;
+}
+
+.telemetry-device-grid small {
+    color: #536176;
+    font-size: 12px;
+    display: block;
+}
+
+.telemetry-device-grid strong {
+    color: #242b39;
+    font-size: 24px;
+    font-weight: 600;
+    display: block;
+    font-variant-numeric: tabular-nums;
+    margin-top: 5px;
+}
+
+.telemetry-meter {
+    min-width: 0;
+    margin-bottom: 10px;
+}
+
+.telemetry-chart {
+    display: flex;
+    align-items: stretch;
+    gap: 5px;
+    height: 150px;
+    padding: 8px 5px 0;
+    margin-top: 18px;
+    background: repeating-linear-gradient(
+        to top,
+        #edf0f5 0,
+        #edf0f5 1px,
+        transparent 1px,
+        transparent 25%
+    );
+    border-bottom: 1px solid #dfe4ed;
+}
+
+.telemetry-chart-column {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: flex-end;
+}
+
+.telemetry-chart-bar {
+    width: 100%;
+    background: #6269d8;
+    border-radius: 3px 3px 0 0;
+}
+
+.telemetry-chart-axis {
+    display: flex;
+    justify-content: space-between;
+    color: #536176;
+    font-size: 11px;
+    margin-top: 8px;
+}
+
+.telemetry-distribution {
+    display: flex;
+    height: 12px;
+    margin: 18px 0;
+    border-radius: 5px;
+    overflow: hidden;
+    background: #edf0f5;
+}
+
+.telemetry-distribution span:first-child {
+    background: #6269d8;
+}
+
+.telemetry-distribution span:last-child {
+    background: #aab3ed;
+}
+
+.telemetry-local-note {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12px;
+    color: #536176;
+    margin-top: 18px;
+}
+
+.telemetry-view .worker-metric > strong {
+    font-size: 25px;
+    font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 950px) {
+    .telemetry-device-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .telemetry-tabs {
+        gap: 15px;
+    }
+}

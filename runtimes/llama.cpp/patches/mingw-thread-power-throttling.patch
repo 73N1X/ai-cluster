@@ -1,0 +1,26 @@
+diff --git a/ggml/src/ggml-cpu/ggml-cpu.c b/ggml/src/ggml-cpu/ggml-cpu.c
+index ba075ff..5a59660 100644
+--- a/ggml/src/ggml-cpu/ggml-cpu.c
++++ b/ggml/src/ggml-cpu/ggml-cpu.c
+@@ -109,6 +109,21 @@ struct ggml_riscv_arch_features_type {
+ #endif
+ #include <windows.h>
+ 
++// Compatibility with older MinGW-w64 Windows SDK headers.
++#if defined(__MINGW32__) && !defined(THREAD_POWER_THROTTLING_CURRENT_VERSION)
++#define THREAD_POWER_THROTTLING_CURRENT_VERSION 1
++#define THREAD_POWER_THROTTLING_EXECUTION_SPEED 0x1
++
++typedef struct _THREAD_POWER_THROTTLING_STATE {
++    ULONG Version;
++    ULONG ControlMask;
++    ULONG StateMask;
++} THREAD_POWER_THROTTLING_STATE;
++
++_Static_assert(sizeof(THREAD_POWER_THROTTLING_STATE) == 12,
++               "Invalid THREAD_POWER_THROTTLING_STATE ABI");
++#endif
++
+ #if defined(_MSC_VER) && !defined(__clang__)
+ #define GGML_CACHE_ALIGN __declspec(align(GGML_CACHE_LINE))
+ 

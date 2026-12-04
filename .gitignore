@@ -12,3 +12,49 @@
 .env
 
 /backups/
+__pycache__/
+*.pyc
+
+# Local operational state
+/builds/
+/history/
+/backups/
+/toolchain/
+/data/
+/logs/
+/releases/
+/bin/
+/config/
+/Inferion.code-workspace
+
+# Generated dependencies and build outputs
+node_modules/
+.next/
+dist/
+coverage/
+__pycache__/
+*.tsbuildinfo
+*.test.exe
+
+# Private deployment material
+.env
+.env.*
+!.env.example
+*.key
+*.pfx
+*.p12
+*.db
+*.sqlite
+*.sqlite3
+*.db-shm
+*.db-wal
+*.sqlite-wal
+*.sqlite-shm
+
+# Local development aliases
+/development/engine
+/development/launcher
+/development/master/
+/development/worker/
+/development/installer/portal-input*
+/development/installer/manifest.json

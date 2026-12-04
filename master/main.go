@@ -2,6 +2,7 @@ package main
 
 import (
 	"ai-cluster/protocol"
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"io"
@@ -12,7 +13,7 @@ import (
 	"time"
 )
 
-const Version = "0.3.0"
+const Version = "0.8.19-dev"
 const NodeTimeout = 20 * time.Second
 
 var (
@@ -51,17 +52,21 @@ func decodeNode(w http.ResponseWriter, r *http.Request) (protocol.Node, bool) {
 	decoder.DisallowUnknownFields()
 
 	if err := decoder.Decode(&node); err != nil {
+		log.Printf("Node decode rejected: %v", err)
 		respond(w, 400, map[string]string{"error": "invalid JSON"})
 		return node, false
 	}
 
 	if decoder.Decode(new(any)) != io.EOF {
+		log.Print("Node decode rejected: trailing JSON content")
 		respond(w, 400, map[string]string{"error": "invalid JSON body"})
 		return node, false
 	}
 
 	if node.ID == "" || node.Hostname == "" ||
 		len(node.ID) > 128 || len(node.GPUs) > 32 {
+		log.Print("Node decode rejected: invalid node metadata")
+
 		respond(w, 400, map[string]string{"error": "invalid node"})
 		return node, false
 	}
@@ -69,6 +74,12 @@ func decodeNode(w http.ResponseWriter, r *http.Request) (protocol.Node, bool) {
 	for _, gpu := range node.GPUs {
 		if gpu.VRAMFreeMB > gpu.VRAMTotalMB ||
 			gpu.VRAMTotalMB > 1048576 {
+			log.Printf(
+				"Node decode rejected: GPU memory total=%d free=%d",
+				gpu.VRAMTotalMB,
+				gpu.VRAMFreeMB,
+			)
+
 			respond(w, 400, map[string]string{"error": "invalid GPU memory"})
 			return node, false
 		}
@@ -199,11 +210,41 @@ func main() {
 
 	defer db.Close()
 
+	if err := initJobStorage(); err != nil {
+		log.Fatal(err)
+	}
+
+	if err := initMasterRuntimeCatalog(); err != nil {
+		log.Fatal(err)
+	}
+
+	if err := initMasterModelCatalog(); err != nil {
+		log.Fatal(err)
+	}
+
+	if err := initMasterMemoryCatalog(); err != nil {
+		log.Fatal(err)
+	}
+
 	mux := http.NewServeMux()
+
+	if err := initNetworkAPI(mux); err != nil {
+		log.Fatal(err)
+	}
 
 	if err := initDashboard(mux); err != nil {
 		log.Fatal(err)
 	}
+
+	mux.HandleFunc(
+		"GET /v1/models",
+		openAIAuth(listOpenAIModels),
+	)
+
+	mux.HandleFunc(
+		"POST /v1/chat/completions",
+		openAIAuth(openAIConcurrencyGuard(openAIChatCompletions)),
+	)
 
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		respond(w, 200, map[string]any{
@@ -215,9 +256,27 @@ func main() {
 	})
 
 	mux.HandleFunc("POST /api/v1/admin/invitations", auth(createInvitation))
+
+	mux.HandleFunc("POST /api/v1/admin/jobs/benchmark", auth(createBenchmarkJob))
+	mux.HandleFunc("GET /api/v1/admin/jobs", auth(listJobs))
+	mux.HandleFunc("POST /api/v1/admin/jobs/runtime", auth(createRuntimeJob))
+	mux.HandleFunc("POST /api/v1/admin/jobs/inference", auth(createInferenceJob))
+	mux.HandleFunc(
+		"POST /api/v1/admin/jobs/distributed-inference",
+		auth(createDistributedInferenceJob),
+	)
+
 	mux.HandleFunc("POST /api/v1/admin/nodes/revoke", auth(revokeNode))
 	mux.HandleFunc("POST /api/v1/nodes/enroll", enrollNode)
 	mux.HandleFunc("POST /api/v1/nodes/heartbeat", authenticatedHeartbeat)
+	mux.HandleFunc("POST /api/v1/nodes/jobs/result", submitJobResult)
+	mux.HandleFunc(
+		"POST /api/v1/nodes/jobs/distributed-control",
+		controlDistributedInference,
+	)
+
+	mux.HandleFunc("GET /api/v1/nodes/control", serveWorkerControl)
+
 	mux.HandleFunc("GET /api/v1/nodes", auth(persistentListNodes))
 	mux.HandleFunc("GET /api/v1/cluster/status", auth(persistentClusterStatus))
 
@@ -233,7 +292,19 @@ func main() {
 
 	log.Printf("AI Cluster Master v%s", Version)
 	log.Printf("Listening on %s", bind)
-	log.Printf("Inference: DISABLED")
+	log.Print("Local inference: DISABLED (control plane only)")
+	log.Printf(
+		"Remote inference jobs enabled: %t",
+		os.Getenv("CLUSTER_INFERENCE_JOBS") == "1",
+	)
+
+	schedulerCtx, stopScheduler :=
+		context.WithCancel(context.Background())
+
+	defer stopScheduler()
+
+	go runProvisioningScheduler(schedulerCtx)
+	go runControlManifestWatcher(schedulerCtx)
 
 	log.Fatal(server.ListenAndServe())
 }
