@@ -8,6 +8,7 @@
 
 A GPU-powered inference platform that connects independent computing resources to a unified, OpenAI-compatible API — built for AI applications, developer tools, and autonomous coding agents.
 
+![License](https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square)
 ![Stage](https://img.shields.io/badge/stage-development-6366f1?style=flat-square)
 ![Milestone](https://img.shields.io/badge/milestone-v0.8.6--dev-2563eb?style=flat-square)
 ![Go](https://img.shields.io/badge/core-Go-00ADD8?style=flat-square&logo=go&logoColor=white)
@@ -38,6 +39,8 @@ Inferion is not a model, a training framework, or a replacement for llama.cpp. I
 > **Development milestone:** End-to-end integration with Kilo Code in Visual Studio Code has been demonstrated on a remote NVIDIA RTX 5070 Ti using Qwen3-4B-Instruct-2507 in Q4_K_M quantization. The agent created and read files, executed unit tests, diagnosed an intentionally introduced bug, repaired the implementation, and verified the fix.
 
 ## Architecture
+
+> **Source availability:** This README also describes development milestones. The current default branch may contain an earlier implementation; the documented milestone results do not establish that all described capabilities are present in `main`. Check the available source and references before attempting to reproduce a milestone.
 
 ```mermaid
 flowchart TB
@@ -424,7 +427,7 @@ Inferion builds on [Go](https://go.dev/), [llama.cpp](https://github.com/ggml-or
 
 ## Project status and licensing
 
-Inferion is under active development. Contributions and deployment access are managed by the project maintainers. No project license has been declared in this repository snapshot; do not assume that source visibility grants redistribution rights. Third-party components and model weights remain subject to their respective licenses.
+Inferion is under active development. Original project code in this repository is licensed under the [Apache License, Version 2.0](LICENSE). Third-party components, runtime artifacts and model weights remain subject to their respective licenses and notices; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Contributions are welcome under the guidelines in [CONTRIBUTING.md](CONTRIBUTING.md). Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md). Source availability does not grant access to a hosted deployment or its credentials.
 
 ---
 
