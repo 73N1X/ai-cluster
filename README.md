@@ -1,5 +1,10 @@
 <div align="center">
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="brand/svg/logo-dark-background.svg">
+  <img src="brand/svg/logo-light-background.svg" alt="Inferion" width="420">
+</picture>
+
 # INFERION
 
 ### Distributed Intelligence Infrastructure
@@ -16,7 +21,7 @@ A GPU-powered inference platform that connects independent computing resources t
 ![Vulkan](https://img.shields.io/badge/backend-Vulkan-A41E22?style=flat-square&logo=vulkan&logoColor=white)
 ![API](https://img.shields.io/badge/API-OpenAI%20compatible-334155?style=flat-square)
 
-[Architecture](#architecture) · [Capabilities](#capabilities) · [API](#api) · [Coding agents](#coding-agent-integration) · [Development](#development) · [Roadmap](#roadmap)
+[Architecture](#architecture) · [Capabilities](#capabilities) · [API](#api) · [Coding agents](#coding-agent-integration) · [Development](#development) · [Roadmap](#roadmap) · [Brand identity](brand/README.md)
 
 </div>
 

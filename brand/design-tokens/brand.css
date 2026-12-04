@@ -1,0 +1,13 @@
+/* Inferion brand tokens v1.0.0 */
+:root {
+  --inferion-indigo: #4338CA;
+  --inferion-violet: #8B5CF6;
+  --inferion-cyan: #22D3EE;
+  --inferion-graphite: #0B0F1A;
+  --inferion-soft-light: #E5E7F0;
+  --inferion-ink: #111827;
+  --inferion-surface-dark: #151B2B;
+  --inferion-surface-light: #F7F8FA;
+  --inferion-font: Inter, "Segoe UI", Arial, sans-serif;
+  --inferion-radius: 8px;
+}

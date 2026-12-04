@@ -1,0 +1,24 @@
+{
+  "version": "1.0.0",
+  "name": "Inferion",
+  "tagline": "Independent nodes. Collective intelligence.",
+  "descriptor": "Distributed AI Inference Infrastructure",
+  "colors": {
+    "indigo": "#4338CA",
+    "violet": "#8B5CF6",
+    "cyan": "#22D3EE",
+    "graphite": "#0B0F1A",
+    "softLight": "#E5E7F0",
+    "white": "#FFFFFF",
+    "ink": "#111827",
+    "surfaceDark": "#151B2B",
+    "surfaceLight": "#F7F8FA"
+  },
+  "fontFamily": [
+    "Inter",
+    "Segoe UI",
+    "Arial",
+    "sans-serif"
+  ],
+  "radiusPx": 8
+}

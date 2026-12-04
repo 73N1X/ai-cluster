@@ -32,3 +32,7 @@ Do not commit API tokens, worker credentials, private signing keys, deployment c
 Submit only code and materials you have the right to contribute. Contributions intentionally submitted for inclusion are licensed under Apache-2.0 as provided in section 5 of the [LICENSE](LICENSE), unless explicitly stated otherwise. Preserve upstream copyright notices and license obligations and disclose third-party code or assets in the pull request.
 
 Be respectful, constructive and specific in technical discussions. Review and acceptance remain at the discretion of maintainers.
+
+## Visual identity
+
+Use the canonical assets and design tokens in [brand/](brand/README.md). Brand changes must preserve accessibility, platform behavior and release integrity. Do not introduce unapproved marks or vendor affiliation claims.
